@@ -1,0 +1,139 @@
+# ==============================================================================
+# Extended Lab 7 SPARQL Semantic Rules for Eclipse OM2M Semantic IPE (Apache Jena)
+# Project: Resource-Aware Semantic Rule Coordination Using Conflict Graphs
+# ==============================================================================
+
+PREFIX iot:    <http://example.org/onem2m/smartclassroom#>
+PREFIX ssn:    <http://www.w3.org/ns/ssn/>
+PREFIX sosa:   <http://www.w3.org/ns/sosa/>
+PREFIX xsd:    <http://www.w3.org/2001/XMLSchema#>
+PREFIX rdfs:   <http://www.w3.org/2000/01/rdf-schema#>
+
+# ------------------------------------------------------------------------------
+# Query 1: Extract Triggered Rules for Python Sidecar (POST /api/v1/coordinate)
+# Returns exact JSON contract fields expected by CoordinatorClient.java
+# ------------------------------------------------------------------------------
+SELECT ?rule_id ?target_device ?action ?base_priority ?sensor_value ?threshold ?max_deviation ?is_safety_critical
+WHERE {
+  # R1: High temperature (> 30C) -> AC ON (1500 W)
+  {
+    ?obs sosa:observedProperty iot:Temperature ;
+         sosa:hasSimpleResult ?sensor_value .
+    FILTER (?sensor_value > 30.0)
+    BIND ("R1" AS ?rule_id)
+    BIND ("AC" AS ?target_device)
+    BIND ("ON" AS ?action)
+    BIND (0.65 AS ?base_priority)
+    BIND (30.0 AS ?threshold)
+    BIND (10.0 AS ?max_deviation)
+    BIND (false AS ?is_safety_critical)
+  }
+  UNION
+  # R2: Unoccupied room (PIR == 0) -> AC OFF (0 W)
+  {
+    ?obs sosa:observedProperty iot:Occupancy ;
+         sosa:hasSimpleResult ?sensor_value .
+    FILTER (?sensor_value = 0)
+    BIND ("R2" AS ?rule_id)
+    BIND ("AC" AS ?target_device)
+    BIND ("OFF" AS ?action)
+    BIND (0.55 AS ?base_priority)
+    BIND (1.0 AS ?threshold)
+    BIND (1.0 AS ?max_deviation)
+    BIND (false AS ?is_safety_critical)
+  }
+  UNION
+  # R3: Power overload safety protection (> 3000 W) -> AC OFF (SAFETY CRITICAL)
+  {
+    ?obs sosa:observedProperty iot:TotalPower ;
+         sosa:hasSimpleResult ?sensor_value .
+    FILTER (?sensor_value > 3000.0)
+    BIND ("R3" AS ?rule_id)
+    BIND ("AC" AS ?target_device)
+    BIND ("OFF" AS ?action)
+    BIND (1.00 AS ?base_priority)
+    BIND (3000.0 AS ?threshold)
+    BIND (1000.0 AS ?max_deviation)
+    BIND (true AS ?is_safety_critical)
+  }
+  UNION
+  # R4: High humidity (> 70%) -> AC ON (1500 W)
+  {
+    ?obs sosa:observedProperty iot:Humidity ;
+         sosa:hasSimpleResult ?sensor_value .
+    FILTER (?sensor_value > 70.0)
+    BIND ("R4" AS ?rule_id)
+    BIND ("AC" AS ?target_device)
+    BIND ("ON" AS ?action)
+    BIND (0.70 AS ?base_priority)
+    BIND (70.0 AS ?threshold)
+    BIND (30.0 AS ?max_deviation)
+    BIND (false AS ?is_safety_critical)
+  }
+  UNION
+  # R5: Low illumination -> Lamp ON (300 W)
+  {
+    ?obs sosa:observedProperty iot:Illuminance ;
+         sosa:hasSimpleResult ?sensor_value .
+    FILTER (?sensor_value < 450.0)
+    BIND ("R5" AS ?rule_id)
+    BIND ("Lamp" AS ?target_device)
+    BIND ("ON" AS ?action)
+    BIND (0.60 AS ?base_priority)
+    BIND (450.0 AS ?threshold)
+    BIND (350.0 AS ?max_deviation)
+    BIND (false AS ?is_safety_critical)
+  }
+  UNION
+  # R_VENT: Elevated CO2 (> 800 ppm) -> Ventilation ON (500 W)
+  {
+    ?obs sosa:observedProperty iot:CO2 ;
+         sosa:hasSimpleResult ?sensor_value .
+    FILTER (?sensor_value > 800.0)
+    BIND ("R_VENT" AS ?rule_id)
+    BIND ("Ventilation" AS ?target_device)
+    BIND ("ON" AS ?action)
+    BIND (0.85 AS ?base_priority)
+    BIND (800.0 AS ?threshold)
+    BIND (600.0 AS ?max_deviation)
+    BIND (false AS ?is_safety_critical)
+  }
+  UNION
+  # R_DEHUM: Elevated Humidity (> 68%) -> Dehumidifier ON (800 W)
+  {
+    ?obs sosa:observedProperty iot:Humidity ;
+         sosa:hasSimpleResult ?sensor_value .
+    FILTER (?sensor_value > 68.0)
+    BIND ("R_DEHUM" AS ?rule_id)
+    BIND ("Dehumidifier" AS ?target_device)
+    BIND ("ON" AS ?action)
+    BIND (0.65 AS ?base_priority)
+    BIND (68.0 AS ?threshold)
+    BIND (26.0 AS ?max_deviation)
+    BIND (false AS ?is_safety_critical)
+  }
+  UNION
+  # R_WH: Low water temperature (< 55C) -> WaterHeater ON (1200 W)
+  {
+    ?obs sosa:observedProperty iot:WaterTemperature ;
+         sosa:hasSimpleResult ?sensor_value .
+    FILTER (?sensor_value < 55.0)
+    BIND ("R_WH" AS ?rule_id)
+    BIND ("WaterHeater" AS ?target_device)
+    BIND ("ON" AS ?action)
+    BIND (0.35 AS ?base_priority)
+    BIND (55.0 AS ?threshold)
+    BIND (20.0 AS ?max_deviation)
+    BIND (false AS ?is_safety_critical)
+  }
+}
+
+# ------------------------------------------------------------------------------
+# Query 2: Semantic Conflict Ontology Pairs (Direct & Environmental Antagonism)
+# ------------------------------------------------------------------------------
+# iot:AC_ON            iot:conflictsWith iot:AC_OFF .
+# iot:AC_ON            iot:conflictsWith iot:Window_OPEN .
+# iot:Heater_ON        iot:conflictsWith iot:AC_ON .
+# iot:Heater_ON        iot:conflictsWith iot:Window_OPEN .
+# iot:Dehumidifier_ON  iot:conflictsWith iot:Window_OPEN .
+# iot:Humidifier_ON    iot:conflictsWith iot:Dehumidifier_ON .

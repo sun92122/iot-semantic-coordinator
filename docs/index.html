@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>oneM2M Semantic Rule Coordinator — Live Demo</title>
+  <link rel="stylesheet" href="./styles.css" />
+  <script src="./vendor/cytoscape.min.js" defer></script>
+  <script src="./vendor/chart.umd.min.js" defer></script>
+  <script src="./presentation_deck.js" defer></script>
+  <script src="./static_engine.js" defer></script>
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <header class="app-header">
+    <div class="brand">
+      <svg class="brand-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <circle cx="6" cy="6" r="2.5"></circle>
+        <circle cx="18" cy="6" r="2.5"></circle>
+        <circle cx="12" cy="18" r="2.5"></circle>
+        <line x1="8.2" y1="7.4" x2="10.8" y2="15.8"></line>
+        <line x1="15.8" y1="7.4" x2="13.2" y2="15.8"></line>
+        <line x1="8.5" y1="6" x2="15.5" y2="6" stroke-dasharray="2 2"></line>
+      </svg>
+      <div>
+        <h1>oneM2M 資源感知語意規則協調儀表板</h1>
+        <p class="subtitle">Resource-Aware Semantic Rule Coordination · KCG-ILP Sidecar</p>
+      </div>
+    </div>
+
+    <div class="header-right">
+      <span id="runtime-badge" class="runtime-badge" title="自動偵測本機 FastAPI Sidecar 或 GitHub Pages 瀏覽器離線引擎">偵測中…</span>
+      <nav class="tab-nav" aria-label="Dashboard views">
+        <button id="tab-live" class="tab-btn active" type="button">即時協調展示 Live</button>
+        <button id="tab-bench" class="tab-btn" type="button">實驗數據評估 Benchmark</button>
+      </nav>
+      <label class="mock-toggle" title="切換真實 Eclipse OM2M 與本機模擬 HTTP 日誌">
+        <input type="checkbox" id="chk-mock-om2m" checked />
+        <span>Mock OM2M</span>
+      </label>
+    </div>
+  </header>
+
+  <main class="container has-ppt-bar">
+    <!-- ==================== TAB 1: LIVE COORDINATION ==================== -->
+    <section id="panel-live" class="tab-panel active">
+      <!-- Top Control Bar (hidden in Focus Projection Mode [P]) -->
+      <div class="control-bar card manual-controls">
+        <div class="control-group">
+          <span class="group-label">協調模式</span>
+          <div class="mode-switch" role="group" aria-label="Coordination mode">
+            <button id="btn-mode-fcfs" class="mode-btn danger" type="button">FCFS</button>
+            <button id="btn-mode-static_priority" class="mode-btn neutral" type="button">Static P</button>
+            <button id="btn-mode-greedy_ratio" class="mode-btn neutral" type="button">Greedy (W/p)</button>
+            <button id="btn-mode-static_ilp" class="mode-btn neutral" type="button">Static ILP</button>
+            <button id="btn-mode-proposed" class="mode-btn success active" type="button">Proposed</button>
+          </div>
+        </div>
+
+        <div class="control-group scenario-actions">
+          <span class="group-label">展示劇本</span>
+          <button id="btn-reset" class="action-btn ghost" type="button">重置</button>
+          <button id="btn-sc1" class="action-btn primary" type="button">劇本 1：Lab 7 衝突</button>
+          <button id="btn-sc2" class="action-btn primary" type="button">劇本 2：3,000 W 平手</button>
+          <button id="btn-sc3" class="action-btn indigo" type="button">劇本 3：語意與去重</button>
+          <button id="btn-sc4" class="action-btn indigo" type="button">劇本 4：老化 vs 安全</button>
+          <button id="btn-sc5" class="action-btn indigo" type="button">劇本 5：防抖動冷卻</button>
+          <button id="btn-ff5" class="action-btn amber" type="button">快轉 +5m</button>
+          <button id="btn-rel-ac" class="action-btn teal" type="button">關閉冷氣釋放功率</button>
+        </div>
+
+        <div class="control-group sliders-row">
+          <label class="slider-item" for="slider-temp">
+            <span class="slider-head">
+              <span>室內溫度 Temperature</span>
+              <strong id="val-temp">33.0°C</strong>
+            </span>
+            <input id="slider-temp" type="range" min="24" max="40" step="0.5" value="33" />
+          </label>
+          <label class="slider-item" for="slider-budget">
+            <span class="slider-head">
+              <span>供電上限 P<sub>max</sub></span>
+              <strong id="val-budget">3,000 W</strong>
+            </span>
+            <input id="slider-budget" type="range" min="1000" max="5000" step="100" value="3000" />
+          </label>
+        </div>
+      </div>
+
+      <!-- Active Scenario Banner -->
+      <div id="scenario-banner" class="scenario-banner hidden">
+        <strong id="scenario-title"></strong>
+        <span id="scenario-subtitle"></span>
+      </div>
+
+      <!-- KPI Summary Strip -->
+      <div class="kpi-strip">
+        <div class="kpi-card">
+          <span class="kpi-label">決策延遲 Latency</span>
+          <strong id="kpi-latency" class="kpi-value">0.00 ms</strong>
+          <span id="kpi-solver" class="kpi-meta">solver: idle</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">衝突率 Conflict Rate</span>
+          <strong id="kpi-conflict" class="kpi-value ok">0.0%</strong>
+          <span id="kpi-conflict-cnt" class="kpi-meta">0 conflicts</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">選中總權重 Weight</span>
+          <strong id="kpi-weight" class="kpi-value">0.0</strong>
+          <span id="kpi-selected" class="kpi-meta">Selected: —</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">虛擬時間 Virtual Clock</span>
+          <strong id="kpi-clock" class="kpi-value">+0 min</strong>
+          <span id="kpi-queue-cnt" class="kpi-meta">Queue: 0 rules</span>
+        </div>
+      </div>
+
+      <!-- Middle Row: Conflict Graph + Power Meter & Appliances -->
+      <div class="main-grid">
+        <article id="graph-card" class="card graph-card">
+          <div class="card-head">
+            <h2>即時衝突圖 Conflict Graph</h2>
+            <div class="legend">
+              <span class="leg-item"><i class="dot selected"></i>選中</span>
+              <span class="leg-item"><i class="dot conflict"></i>衝突排除</span>
+              <span class="leg-item"><i class="dot queued"></i>佇列等待</span>
+              <span class="leg-item"><i class="line conflict-edge"></i>直接衝突</span>
+              <span class="leg-item"><i class="line semantic-edge"></i>語意衝突</span>
+            </div>
+          </div>
+          <div id="cy-graph" class="cy-container" aria-label="Dynamic conflict graph">
+            <div id="cy-empty" class="empty-state">按下上方「劇本 1–5」或底部「下一步 (→)」即時生成衝突圖與求解結果</div>
+          </div>
+          <div id="fcfs-banner" class="fcfs-banner hidden">
+            <strong>FCFS 衝突軌跡：</strong>
+            <span id="fcfs-trace-text"></span>
+          </div>
+        </article>
+
+        <article id="power-card" class="card power-card">
+          <div class="card-head">
+            <h2>智慧教室功率表 Power Budget</h2>
+            <span id="power-badge" class="status-pill safe">SAFE</span>
+          </div>
+
+          <div class="power-meter-box">
+            <div class="power-readout">
+              <span id="power-current" class="power-big">0 W</span>
+              <span class="power-sep">/</span>
+              <span id="power-limit" class="power-cap">3,000 W</span>
+            </div>
+            <div class="power-track">
+              <div id="power-fill" class="power-fill" style="width: 0%"></div>
+              <div id="power-redline" class="power-redline" style="left: 60%">
+                <span id="power-redline-label">3,000 W</span>
+              </div>
+            </div>
+            <div class="power-scale">
+              <span>0 W</span>
+              <span>2,500 W</span>
+              <span>5,000 W</span>
+            </div>
+          </div>
+
+          <h3 class="subhead">主要家電與致動器狀態 Smart Classroom Actuators</h3>
+          <div id="appliance-grid" class="appliance-grid">
+            <!-- Rendered dynamically by app.js -->
+          </div>
+        </article>
+      </div>
+
+      <!-- Scenario 5 Thrashing & Cooldown Timeline Card -->
+      <article id="thrashing-card" class="card thrashing-card hidden">
+        <div class="card-head">
+          <h2>劇本 5：6 分鐘門檻震盪防抖動與安全破鎖時間軸 (26.5°C 門檻 · T<sub>cool</sub> = 300 s)</h2>
+          <div id="thrashing-summary-badges" class="thrashing-badges"></div>
+        </div>
+        <div class="table-wrap">
+          <table id="thrashing-table" class="compare-table thrashing-table">
+            <thead>
+              <tr>
+                <th>時間步</th>
+                <th>感測溫度 / 事件</th>
+                <th>FCFS (Lab 7)</th>
+                <th>Static-Weight ILP</th>
+                <th>Proposed (冷卻鎖 + λ)</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </article>
+
+      <!-- Live 5-Method Comparison Strip -->
+      <article id="comparison-card" class="card comparison-card hidden">
+        <div class="card-head">
+          <h2>5 方案即時決策對比 Live Baseline Comparison</h2>
+          <span class="meta-chip">同一輸入即時求解（點擊任一列可立即切換檢視）</span>
+        </div>
+        <div id="comparison-strip" class="comparison-strip"></div>
+      </article>
+
+      <!-- Bottom Row: Waiting Queue & HTTP Log -->
+      <div class="bottom-grid">
+        <article id="queue-card" class="card">
+          <div class="card-head">
+            <h2>等待佇列與動態老化 Waiting Queue</h2>
+            <span class="meta-chip">F(t) = 1 − e<sup>−0.1t</sup> · 上限 1.0</span>
+          </div>
+          <div id="queue-list" class="queue-list">
+            <div class="empty-inline">目前等待佇列為空（僅供電不足而落選的規則會進入佇列）。</div>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <h2>OM2M HTTP 指令去重統計</h2>
+            <div class="http-counters">
+              <span class="counter-box raw">原始觸發 <strong id="http-raw">0</strong></span>
+              <span class="counter-box sent">實際發送 <strong id="http-sent">0</strong></span>
+            </div>
+          </div>
+          <div id="http-log" class="http-log" aria-live="polite">
+            <div class="empty-inline">尚未發送 oneM2M CIN 控制請求。</div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: BENCHMARK & ABLATION ==================== -->
+    <section id="panel-bench" class="tab-panel">
+      <div id="bench-table-card" class="card">
+        <div class="card-head">
+          <h2>24 小時智慧教室模擬評估（1,440 步 · 5 組 Baseline × 6 項指標）</h2>
+          <span class="meta-chip">Budget: 3,000 W · Seed: 42</span>
+        </div>
+        <div class="table-wrap">
+          <table id="bench-table" class="bench-table">
+            <thead>
+              <tr>
+                <th>方法 Method</th>
+                <th>衝突率 Conflict %</th>
+                <th>延遲 Mean (ms)</th>
+                <th>延遲 P95 (ms)</th>
+                <th>切換 Sw/hr</th>
+                <th>滿足率 Sat %</th>
+                <th>利用率 Util %</th>
+                <th>過載 Overload</th>
+                <th>平均等待 (min)</th>
+                <th>最大等待 (min)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td colspan="10" class="empty-inline">載入實驗數據中…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="bench-charts-grid">
+        <article class="card chart-card">
+          <h3>24 小時總功耗軌跡（FCFS vs Static ILP vs Proposed）</h3>
+          <div class="chart-box"><canvas id="chart-power-trace"></canvas></div>
+        </article>
+        <article class="card chart-card">
+          <h3>可擴展性延遲曲線 Scalability (N = 5 to 120)</h3>
+          <div class="chart-box"><canvas id="chart-scalability"></canvas></div>
+        </article>
+        <article class="card chart-card">
+          <h3>防飢餓消融：等待時間對比 Waiting Time Ablation</h3>
+          <div class="chart-box"><canvas id="chart-waiting"></canvas></div>
+        </article>
+        <article class="card chart-card">
+          <h3>報告用靜態圖表 Report Figures (SVG / PNG)</h3>
+          <div class="figure-preview">
+            <img src="./figures/baseline_metrics_comparison.svg" alt="5 Baselines x 6 Metrics comparison chart" />
+          </div>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== COLLAPSIBLE SPEAKER NOTES DRAWER ==================== -->
+  <aside id="notes-drawer" class="notes-drawer hidden" aria-label="Speaker notes">
+    <div class="notes-head">
+      <div>
+        <span id="notes-act" class="notes-act">Act 0</span>
+        <strong id="notes-title">講師逐字稿</strong>
+      </div>
+      <div id="notes-metrics" class="notes-metrics"></div>
+      <button id="btn-notes-close" class="ppt-tool-btn" type="button">收合 (N)</button>
+    </div>
+    <p id="notes-script" class="notes-script"></p>
+    <div id="notes-cue" class="notes-cue"></div>
+  </aside>
+
+  <!-- ==================== FIXED PPT PRESENTATION BAR ==================== -->
+  <footer id="ppt-bar" class="ppt-bar" aria-label="Presentation controls">
+    <div class="ppt-nav">
+      <button id="ppt-prev" class="ppt-btn" type="button" title="上一步 (← / PageUp)">◀ 上一步</button>
+      <span id="ppt-step-badge" class="ppt-step-badge">1 / 12</span>
+      <button id="ppt-next" class="ppt-btn primary" type="button" title="下一步 (→ / PageDown / Space)">下一步 ▶</button>
+    </div>
+
+    <div class="ppt-center">
+      <div id="ppt-current-title" class="ppt-current-title">Act 0｜初始環境與架構介紹</div>
+      <div id="ppt-dots" class="ppt-dots" aria-label="Slide progress"></div>
+    </div>
+
+    <div class="ppt-tools">
+      <button id="ppt-btn-notes" class="ppt-tool-btn" type="button" title="切換逐字稿提詞抽屜 (N)">逐字稿 (N)</button>
+      <button id="ppt-btn-presenter" class="ppt-tool-btn" type="button" title="另開雙螢幕獨立講師提詞視窗">雙螢幕提詞窗</button>
+      <button id="ppt-btn-focus" class="ppt-tool-btn" type="button" title="隱藏手動按鈕以最大化投影畫面 (P)">專注模式 (P)</button>
+    </div>
+  </footer>
+</body>
+</html>

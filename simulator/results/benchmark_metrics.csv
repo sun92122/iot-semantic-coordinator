@@ -1,0 +1,6 @@
+method,label,conflict_rate_pct,latency_mean_ms,latency_p95_ms,state_switching_total,state_switching_per_hr,rule_satisfaction_pct,resource_utilization_pct,overload_count,waiting_time_mean_min,waiting_time_max_min
+fcfs,FCFS (Lab 7),1.19,0.039,0.057,466,19.42,100.0,108.81,323,0.0,0.0
+static_priority,Static Priority + CG,0.0,0.048,0.074,666,27.75,98.32,90.43,0,3.85,30.0
+greedy_ratio,Greedy (W/p) + CG,0.0,0.048,0.075,478,19.92,99.18,68.89,0,6.19,30.0
+static_ilp,Static-Weight ILP,0.0,0.325,0.789,464,19.33,98.98,89.26,0,5.42,30.0
+proposed,Proposed Method,0.0,0.295,0.473,276,11.5,99.6,84.54,0,4.79,13.0

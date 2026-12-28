@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Presenter View — 講師雙螢幕提詞器</title>
+  <script src="./presentation_deck.js" defer></script>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --surface: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --green: #34d399;
+      --amber: #fbbf24;
+      --font: system-ui, -apple-system, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      padding: 18px 22px;
+      gap: 14px;
+    }
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+    .step-badge {
+      background: rgba(56, 189, 248, 0.16);
+      color: var(--accent);
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      font-family: var(--mono);
+      font-weight: 800;
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-size: 0.95rem;
+    }
+    .act-label {
+      color: var(--amber);
+      font-size: 0.9rem;
+      font-weight: 700;
+      margin-left: 8px;
+    }
+    .timer-box {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-family: var(--mono);
+      font-size: 1.05rem;
+      background: var(--surface);
+      padding: 6px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+    }
+    .timer-btn {
+      background: #334155;
+      color: #f8fafc;
+      border: none;
+      border-radius: 6px;
+      padding: 4px 9px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .timer-btn:hover { background: #475569; }
+    .title {
+      margin: 0;
+      font-size: 1.55rem;
+      font-weight: 800;
+    }
+    .metrics {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .metric-pill {
+      background: rgba(52, 211, 153, 0.14);
+      color: var(--green);
+      border: 1px solid rgba(52, 211, 153, 0.4);
+      padding: 4px 12px;
+      border-radius: 8px;
+      font-size: 0.88rem;
+      font-weight: 700;
+    }
+    .script-card {
+      flex: 1;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 20px 24px;
+      font-size: 1.32rem;
+      line-height: 1.78;
+      letter-spacing: 0.01em;
+      overflow-y: auto;
+    }
+    .cue-box {
+      background: rgba(251, 191, 36, 0.10);
+      border: 1px solid rgba(251, 191, 36, 0.35);
+      color: #fde68a;
+      border-radius: 10px;
+      padding: 10px 14px;
+      font-size: 0.92rem;
+      font-weight: 600;
+    }
+    .controls {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      padding-top: 8px;
+      border-top: 1px solid var(--border);
+    }
+    .nav-btn {
+      border: none;
+      border-radius: 10px;
+      padding: 11px 22px;
+      font-size: 1rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .nav-btn.prev { background: #334155; color: #f8fafc; }
+    .nav-btn.next { background: #0284c7; color: #ffffff; }
+    .nav-btn:hover { filter: brightness(1.1); }
+    .nav-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .hint {
+      color: var(--muted);
+      font-size: 0.8rem;
+      font-family: var(--mono);
+    }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div>
+      <span id="p-badge" class="step-badge">Step 1 / 12</span>
+      <span id="p-act" class="act-label">Act 0</span>
+    </div>
+    <div class="timer-box">
+      <span id="p-timer">00:00</span>
+      <button id="btn-timer-toggle" class="timer-btn" type="button">開始</button>
+      <button id="btn-timer-reset" class="timer-btn" type="button">歸零</button>
+    </div>
+  </div>
+
+  <h1 id="p-title" class="title">載入簡報資料中…</h1>
+  <div id="p-metrics" class="metrics"></div>
+  <div id="p-script" class="script-card"></div>
+  <div id="p-cue" class="cue-box"></div>
+
+  <div class="controls">
+    <button id="p-prev" class="nav-btn prev" type="button">◀ 上一步 (←)</button>
+    <span class="hint">已與投影主視窗同步（BroadcastChannel）· 快捷鍵：← / → / Space / R</span>
+    <button id="p-next" class="nav-btn next" type="button">下一步 (→ / Space) ▶</button>
+  </div>
+
+  <script>
+    (() => {
+      "use strict";
+      const channel = typeof BroadcastChannel !== "undefined"
+        ? new BroadcastChannel("iot-demo-presenter")
+        : null;
+      let idx = 0;
+      let elapsedSec = 0;
+      let timerHandle = null;
+
+      const $ = (id) => document.getElementById(id);
+      const getDeck = () => window.PRESENTATION_DECK || [];
+
+      function render() {
+        const deck = getDeck();
+        if (!deck.length) return;
+        idx = Math.max(0, Math.min(deck.length - 1, idx));
+        const s = deck[idx];
+        $("p-badge").textContent = `Step ${s.step} / ${deck.length}`;
+        $("p-act").textContent = s.act;
+        $("p-title").textContent = s.title;
+        $("p-script").textContent = s.script;
+        $("p-cue").textContent = `💡 翻頁提示：${s.nextCue}（建議停留約 ${s.durationSec} 秒）`;
+        $("p-metrics").innerHTML = (s.keyMetrics || [])
+          .map((m) => `<span class="metric-pill">${m}</span>`)
+          .join("");
+        $("p-prev").disabled = idx === 0;
+        $("p-next").disabled = idx === deck.length - 1;
+      }
+
+      function gotoStep(newIdx, broadcast = true) {
+        const deck = getDeck();
+        if (!deck.length) return;
+        idx = Math.max(0, Math.min(deck.length - 1, newIdx));
+        render();
+        if (broadcast && channel) {
+          channel.postMessage({ type: "GOTO_STEP", index: idx });
+        }
+      }
+
+      function fmtTime(sec) {
+        const m = String(Math.floor(sec / 60)).padStart(2, "0");
+        const s = String(sec % 60).padStart(2, "0");
+        return `${m}:${s}`;
+      }
+
+      document.addEventListener("DOMContentLoaded", () => {
+        render();
+        $("p-prev").addEventListener("click", () => gotoStep(idx - 1));
+        $("p-next").addEventListener("click", () => gotoStep(idx + 1));
+
+        $("btn-timer-toggle").addEventListener("click", () => {
+          if (timerHandle) {
+            clearInterval(timerHandle);
+            timerHandle = null;
+            $("btn-timer-toggle").textContent = "繼續";
+          } else {
+            timerHandle = setInterval(() => {
+              elapsedSec += 1;
+              $("p-timer").textContent = fmtTime(elapsedSec);
+            }, 1000);
+            $("btn-timer-toggle").textContent = "暫停";
+          }
+        });
+
+        $("btn-timer-reset").addEventListener("click", () => {
+          elapsedSec = 0;
+          $("p-timer").textContent = "00:00";
+        });
+
+        window.addEventListener("keydown", (e) => {
+          if (e.ctrlKey || e.metaKey || e.altKey) return;
+          if (e.key === "ArrowRight" || e.key === "PageDown" || e.key === " ") {
+            e.preventDefault();
+            gotoStep(idx + 1);
+          } else if (e.key === "ArrowLeft" || e.key === "PageUp") {
+            e.preventDefault();
+            gotoStep(idx - 1);
+          } else if (e.key === "r" || e.key === "R") {
+            e.preventDefault();
+            gotoStep(0);
+          }
+        });
+
+        if (channel) {
+          channel.addEventListener("message", (ev) => {
+            if (ev.data && ev.data.type === "SYNC_STEP" && typeof ev.data.index === "number") {
+              idx = ev.data.index;
+              render();
+            }
+          });
+          channel.postMessage({ type: "REQUEST_SYNC" });
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
