@@ -32,6 +32,9 @@ iot-demo = "dashboard.app:main"
 iot-simulate = "simulator.runner:run_all"
 iot-plot = "simulator.plot_results:generate_all_plots"
 build-pages = "scripts.build_gh_pages:build"
+om2m-check = "scripts.om2m_bootstrap:check_cli"
+om2m-init = "scripts.om2m_bootstrap:init_cli"
+om2m-sim = "scripts.om2m_sensor_sim:sim_cli"
 
 [tool.hatch.build.targets.wheel]
 packages = ["coordinator", "simulator", "dashboard", "scripts"]

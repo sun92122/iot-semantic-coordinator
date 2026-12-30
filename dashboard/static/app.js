@@ -51,6 +51,14 @@
       mockChk.checked = true;
       mockChk.disabled = true;
     }
+    const om2mBtn = $("btn-om2m-settings");
+    if (om2mBtn) {
+      om2mBtn.classList.toggle("hidden", mode !== "sidecar");
+    }
+    const om2mDrawer = $("om2m-drawer");
+    if (om2mDrawer && mode !== "sidecar") {
+      om2mDrawer.classList.add("hidden");
+    }
   }
 
   async function detectRuntime() {
@@ -789,6 +797,102 @@
     });
 
     $("chk-mock-om2m").addEventListener("change", () => scheduleRecalc());
+
+    // Sidecar-only OM2M connection drawer controls
+    const setPill = (elId, label, info) => {
+      const el = $(elId);
+      if (!el) return;
+      if (!info) {
+        el.textContent = `${label}：未檢測`;
+        el.className = "om2m-pill unknown";
+        return;
+      }
+      if (info.ok) {
+        el.textContent = `${label}：已連線 (${info.status})`;
+        el.className = "om2m-pill ok";
+      } else {
+        const detail = info.status ? `HTTP ${info.status}` : "無法連線";
+        el.textContent = `${label}：未就緒 (${detail})`;
+        el.className = "om2m-pill fail";
+      }
+    };
+
+    const loadOm2mStatus = async (probe = true) => {
+      if (runtimeMode !== "sidecar") return;
+      const fb = $("om2m-status-feedback");
+      if (fb) fb.textContent = "查詢中…";
+      try {
+        const data = await apiCall(`/api/v1/om2m/status?probe=${probe ? "true" : "false"}`, "GET");
+        if (data.config) {
+          $("om2m-in-url").value = data.config.in_cse_url || "";
+          $("om2m-mn-url").value = data.config.mn_cse_url || "";
+          $("om2m-origin").value = data.config.origin || "";
+          $("om2m-target-cse").value = data.config.actuator_target_cse || "in";
+        }
+        const conn = data.connectivity || null;
+        setPill("om2m-status-in", "IN-CSE", conn && conn.in_cse);
+        setPill("om2m-status-mn", "MN-CSE", conn && conn.mn_cse);
+        setPill("om2m-status-reg", "MN → IN 註冊", conn && conn.mn_registered_in_in);
+        if (fb) {
+          fb.textContent = conn
+            ? conn.ready
+              ? "資源樹已就緒，可關閉 Mock OM2M 進行實機派發"
+              : "尚未完全就緒，請先執行 uv run om2m-init"
+            : "";
+        }
+      } catch (err) {
+        if (fb) fb.textContent = `讀取狀態失敗：${err.message}`;
+      }
+    };
+
+    const om2mBtn = $("btn-om2m-settings");
+    if (om2mBtn) {
+      om2mBtn.addEventListener("click", async () => {
+        const drawer = $("om2m-drawer");
+        if (!drawer) return;
+        const willOpen = drawer.classList.contains("hidden");
+        drawer.classList.toggle("hidden", !willOpen);
+        if (willOpen) await loadOm2mStatus(true);
+      });
+    }
+    const om2mClose = $("btn-om2m-close");
+    if (om2mClose) {
+      om2mClose.addEventListener("click", () => $("om2m-drawer").classList.add("hidden"));
+    }
+    const om2mProbe = $("btn-om2m-probe");
+    if (om2mProbe) {
+      om2mProbe.addEventListener("click", () => loadOm2mStatus(true));
+    }
+    const om2mSave = $("btn-om2m-save");
+    if (om2mSave) {
+      om2mSave.addEventListener("click", async () => {
+        const fb = $("om2m-status-feedback");
+        try {
+          await apiCall("/api/v1/om2m/config", "POST", {
+            in_cse_url: $("om2m-in-url").value.trim(),
+            mn_cse_url: $("om2m-mn-url").value.trim(),
+            origin: $("om2m-origin").value.trim(),
+            actuator_target_cse: $("om2m-target-cse").value,
+          });
+          if (fb) fb.textContent = "已儲存設定，重新檢測中…";
+          await loadOm2mStatus(true);
+        } catch (err) {
+          if (fb) fb.textContent = `儲存失敗：${err.message}`;
+        }
+      });
+    }
+    const om2mSync = $("btn-om2m-sync");
+    if (om2mSync) {
+      om2mSync.addEventListener("click", async () => {
+        const fb = $("om2m-status-feedback");
+        try {
+          const rep = await apiCall("/api/v1/om2m/sync_states", "POST");
+          if (fb) fb.textContent = `已同步 ${rep.synced_count}/${rep.total_devices} 台致動器狀態 (${rep.target_cse.toUpperCase()}-CSE)`;
+        } catch (err) {
+          if (fb) fb.textContent = `同步失敗：${err.message}`;
+        }
+      });
+    }
 
     // Presentation bar controls
     $("ppt-prev").addEventListener("click", () => goToDeckStep(deckIndex - 1));

@@ -23,6 +23,8 @@ from coordinator.models import (
     DeviceState,
     DispatchCommand,
 )
+from coordinator.om2m_bridge import OM2MBridge, probe_om2m
+from coordinator.om2m_config import OM2MConfigUpdate, load_om2m_config
 from coordinator.queue_manager import ActionDispatcherPy, CoordinationEngine
 from simulator.scenarios import (
     make_classroom_device_states,
@@ -75,8 +77,10 @@ SCENARIO_META: dict[str, dict[str, str]] = {
     },
 }
 
-# Shared sidecar engine for POST /api/v1/coordinate
+# Shared sidecar engine & configurable Eclipse OM2M bridge
 api_engine = CoordinationEngine(auto_warmup=True)
+om2m_config = load_om2m_config()
+om2m_bridge = OM2MBridge(config=om2m_config, engine=api_engine)
 
 
 def _make_demo_engine(mode: str) -> CoordinationEngine:
@@ -275,9 +279,11 @@ class DemoSession:
         return self.snapshot()
 
     def _dispatch_to_om2m(self, cmds: list[DispatchCommand]) -> None:
-        """Send oneM2M CIN POSTs to Eclipse OM2M IN-CSE or record simulated HTTP logs."""
+        """Send oneM2M CIN POSTs to configured Eclipse OM2M CSE or record simulated HTTP logs."""
+        target_cse = om2m_config.actuator_target_cse
+        origin = om2m_config.effective_origin(target_cse)
         for cmd in cmds:
-            url = f"http://localhost:8080/~/in-cse/in-name/Actuators/{cmd.target_device}/DATA"
+            url = om2m_config.actuator_data_url(cmd.target_device, cse=target_cse)
             payload = {
                 "m2m:cin": {
                     "cnf": "text/plain:0",
@@ -307,10 +313,10 @@ class DemoSession:
                         method="POST",
                         headers={
                             "Content-Type": "application/json;ty=4",
-                            "X-M2M-Origin": "admin:admin",
+                            "X-M2M-Origin": origin,
                         },
                     )
-                    with urllib.request.urlopen(req, timeout=0.6) as resp:
+                    with urllib.request.urlopen(req, timeout=om2m_config.timeout_sec) as resp:
                         status_text = f"{resp.status} OK (Live OM2M)"
                 except (urllib.error.URLError, TimeoutError, OSError) as exc:
                     status_text = f"Fallback Mock (OM2M unreachable: {type(exc).__name__})"
@@ -690,6 +696,41 @@ def coordinate_rules(request: CoordinationRequest) -> CoordinationResponse:
     """Strict REST API contract invoked by Eclipse OM2M CoordinatorClient.java."""
     detail = api_engine.coordinate(request, method="proposed", use_internal_queue=True)
     return detail.to_api_response()
+
+
+@app.post("/api/v1/om2m/notify")
+def om2m_subscription_notify(
+    payload: dict[str, Any],
+    dry_run: bool = False,
+) -> dict[str, Any]:
+    """Receive oneM2M m2m:sgn notifications (handles vrq handshake and sensor updates)."""
+    return om2m_bridge.handle_notification(payload, dry_run=dry_run)
+
+
+@app.get("/api/v1/om2m/status")
+def get_om2m_status(probe: bool = True) -> dict[str, Any]:
+    """Return current OM2M configuration, optional live connectivity probe, and bridge state."""
+    return {
+        "config": om2m_config.model_dump(),
+        "connectivity": probe_om2m(om2m_config) if probe else None,
+        "sensor_values": dict(om2m_bridge.sensor_values),
+        "device_states": {k: v.model_dump() for k, v in om2m_bridge.device_states.items()},
+        "last_notification": om2m_bridge.last_notification,
+        "recent_dispatches": om2m_bridge.recent_dispatches[:15],
+    }
+
+
+@app.post("/api/v1/om2m/config")
+def update_om2m_config(update: OM2MConfigUpdate) -> dict[str, Any]:
+    """Dynamically update Eclipse OM2M connection settings without restarting the sidecar."""
+    om2m_config.apply_update(update)
+    return {"status": "updated", "config": om2m_config.model_dump()}
+
+
+@app.post("/api/v1/om2m/sync_states")
+def sync_om2m_states() -> dict[str, Any]:
+    """Sync live actuator states from the configured OM2M CSE (/la endpoints)."""
+    return om2m_bridge.sync_device_states_from_cse()
 
 
 @app.get("/api/v1/demo/state")

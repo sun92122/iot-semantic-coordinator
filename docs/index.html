@@ -38,6 +38,7 @@
         <input type="checkbox" id="chk-mock-om2m" checked />
         <span>Mock OM2M</span>
       </label>
+      <button id="btn-om2m-settings" class="om2m-btn hidden" type="button" title="檢視或設定 Eclipse OM2M IN-CSE / MN-CSE 連線">OM2M 連線</button>
     </div>
   </header>
 
@@ -86,6 +87,49 @@
           </label>
         </div>
       </div>
+
+      <!-- Sidecar-only Eclipse OM2M Connection Drawer (hidden in static GitHub Pages mode) -->
+      <section id="om2m-drawer" class="card om2m-drawer hidden" aria-label="Eclipse OM2M connection settings">
+        <div class="om2m-drawer-head">
+          <div>
+            <h2>Eclipse OM2M 連線設定與狀態（IN-CSE / MN-CSE）</h2>
+            <p class="om2m-drawer-sub">僅於 Sidecar Live 模式啟用；預設對應 Eclipse OM2M 預設連接埠與資源命名</p>
+          </div>
+          <button id="btn-om2m-close" class="action-btn ghost" type="button">關閉</button>
+        </div>
+        <div class="om2m-status-row">
+          <span id="om2m-status-in" class="om2m-pill unknown">IN-CSE：未檢測</span>
+          <span id="om2m-status-mn" class="om2m-pill unknown">MN-CSE：未檢測</span>
+          <span id="om2m-status-reg" class="om2m-pill unknown">MN → IN 註冊：未檢測</span>
+          <span id="om2m-status-feedback" class="om2m-feedback"></span>
+        </div>
+        <div class="om2m-form-grid">
+          <label class="om2m-field">
+            <span>IN-CSE Base URL</span>
+            <input id="om2m-in-url" type="text" autocomplete="off" />
+          </label>
+          <label class="om2m-field">
+            <span>MN-CSE Base URL</span>
+            <input id="om2m-mn-url" type="text" autocomplete="off" />
+          </label>
+          <label class="om2m-field">
+            <span>X-M2M-Origin</span>
+            <input id="om2m-origin" type="text" autocomplete="off" />
+          </label>
+          <label class="om2m-field">
+            <span>致動指令目標 CSE</span>
+            <select id="om2m-target-cse">
+              <option value="in">IN-CSE</option>
+              <option value="mn">MN-CSE</option>
+            </select>
+          </label>
+        </div>
+        <div class="om2m-actions-row">
+          <button id="btn-om2m-probe" class="action-btn primary" type="button">測試連線</button>
+          <button id="btn-om2m-save" class="action-btn indigo" type="button">儲存設定</button>
+          <button id="btn-om2m-sync" class="action-btn teal" type="button">從 CSE 同步裝置狀態</button>
+        </div>
+      </section>
 
       <!-- Active Scenario Banner -->
       <div id="scenario-banner" class="scenario-banner hidden">

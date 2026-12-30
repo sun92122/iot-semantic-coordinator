@@ -18,7 +18,9 @@ public class Om2mIntegrationSelfTest {
     public static void main(String[] args) throws Exception {
         testJsonRoundTrip();
         testActionDispatcherDedupAndNoOp();
-        System.out.println("[PASS] Pure Java 8 JSON + ActionDispatcher self-tests passed.");
+        testCustomEndpointBuilder();
+        testSemanticIpeBridgeMappingAndFallback();
+        System.out.println("[PASS] Pure Java 8 JSON + ActionDispatcher + SemanticIpeBridge self-tests passed.");
 
         if (args.length > 0 && "--live".equals(args[0])) {
             testLiveSidecarScenarios();
@@ -67,6 +69,74 @@ public class Om2mIntegrationSelfTest {
         assertTrue("AC:OFF".equals(sent.get(0)), "Expected AC:OFF, got " + sent.get(0));
         assertTrue(actual.size() == 1, "Expected 1 dispatched command");
         assertTrue("OFF".equals(states.get("AC").state), "Expected AC state updated to OFF");
+    }
+
+    private static void testCustomEndpointBuilder() {
+        ActionDispatcher.HttpOm2mCinSender defaultSender =
+                new ActionDispatcher.HttpOm2mCinSender("http://localhost:8080/", "admin:admin");
+        assertTrue(
+                "http://localhost:8080/~/in-cse/in-name/Actuators/AC/DATA".equals(defaultSender.buildEndpoint("AC")),
+                "Default IN-CSE endpoint mismatch: " + defaultSender.buildEndpoint("AC"));
+
+        ActionDispatcher.HttpOm2mCinSender mnSender =
+                new ActionDispatcher.HttpOm2mCinSender(
+                        "http://localhost:8282/", "mn-cse", "mn-name", "MyActuators", "CTRL", "admin:admin");
+        assertTrue(
+                "http://localhost:8282/~/mn-cse/mn-name/MyActuators/Lamp/CTRL".equals(mnSender.buildEndpoint("Lamp")),
+                "Custom MN-CSE endpoint mismatch: " + mnSender.buildEndpoint("Lamp"));
+    }
+
+    private static void testSemanticIpeBridgeMappingAndFallback() throws Exception {
+        Map<String, String> r1 = new LinkedHashMap<String, String>();
+        r1.put("ruleId", "R1");
+        r1.put("targetDevice", "AC");
+        r1.put("action", "on");
+        r1.put("basePriority", "0.65");
+        r1.put("sensorValue", "32.0");
+        r1.put("threshold", "30.0");
+        r1.put("maxDeviation", "10.0");
+        r1.put("isSafetyCritical", "false");
+
+        Map<String, String> r3 = new LinkedHashMap<String, String>();
+        r3.put("ruleId", "R3");
+        r3.put("targetDevice", "AC");
+        r3.put("action", "off");
+        r3.put("basePriority", "1.0");
+        r3.put("sensorValue", "3200.0");
+        r3.put("threshold", "3000.0");
+        r3.put("maxDeviation", "1000.0");
+        r3.put("isSafetyCritical", "true");
+
+        List<CoordinatorClient.TriggeredRule> rules = SemanticIpeBridge.fromSparqlRows(Arrays.asList(r1, r3));
+        assertTrue(rules.size() == 2, "Expected 2 mapped rules");
+        assertTrue("ON".equals(rules.get(0).action), "Expected normalized ON action");
+        assertTrue(rules.get(1).isSafetyCritical, "Expected R3 safety-critical");
+
+        // Verify CIN JSON parsing helper
+        String sampleCin = "{\"m2m:cin\":{\"con\":\"{\\\"device\\\":\\\"AC\\\",\\\"action\\\":\\\"ON\\\"}\"}}";
+        assertTrue("ON".equals(SemanticIpeBridge.extractActionFromCinJson(sampleCin)), "CIN parse failed");
+
+        // Verify unreachable sidecar triggers safe fallback (safety-critical R3 beats R1)
+        final List<String> sent = new ArrayList<String>();
+        ActionDispatcher mockDispatcher = new ActionDispatcher(new ActionDispatcher.CinSender() {
+            @Override
+            public int sendCin(String targetDevice, String action, long timestamp) {
+                sent.add(targetDevice + ":" + action);
+                return 201;
+            }
+        });
+        CoordinatorClient unreachableClient = new CoordinatorClient("http://127.0.0.1:1/api/v1/coordinate", 100, 100);
+        SemanticIpeBridge bridge = new SemanticIpeBridge(
+                unreachableClient, mockDispatcher,
+                "http://localhost:8080", "in-cse", "in-name", "Actuators", "DATA", "admin:admin");
+
+        Map<String, CoordinatorClient.DeviceState> states = new LinkedHashMap<String, CoordinatorClient.DeviceState>();
+        states.put("AC", new CoordinatorClient.DeviceState("ON", 1500.0, 1000L));
+
+        CoordinatorClient.CoordinationResponse res = bridge.processAndDispatch(rules, states, 3000.0, 1010L);
+        assertTrue(res.selectedRules.contains("R3"), "Fallback should keep safety rule R3");
+        assertTrue(res.rejectedByConflict.contains("R1"), "Fallback should reject conflicting R1");
+        assertTrue(sent.size() == 1 && "AC:OFF".equals(sent.get(0)), "Fallback should dispatch AC:OFF once, got " + sent);
     }
 
     private static void testLiveSidecarScenarios() throws Exception {

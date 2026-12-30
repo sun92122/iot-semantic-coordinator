@@ -7,28 +7,40 @@ A **Single Source of Truth** Python FastAPI Sidecar, offline 24-hour evaluation 
 ## Architecture & Directory Layout
 
 ```text
-FINAL/
+iot-semantic-coordinator/
 ├── coordinator/                 # Shared core decision engine (Single Source of Truth)
 │   ├── models.py                # Pydantic schemas & REST contract (POST /api/v1/coordinate)
 │   ├── weight_engine.py         # Adaptive W_i(t) = αP + βU(t) + γF(t) + safety boost
 │   ├── conflict_graph.py        # Device-action aggregation & NetworkX conflict graph
 │   ├── solver.py                # KCG-ILP (OR-Tools CBC / PuLP), baselines 1-4, fallback
 │   ├── queue_manager.py         # WaitingQueueManager, ActionDispatcherPy, CoordinationEngine
-│   └── api.py                   # FastAPI Sidecar Server (:8000) & Dashboard routes (/ui)
+│   ├── om2m_config.py           # Configurable IN-CSE / MN-CSE settings (.env + env + runtime)
+│   ├── om2m_bridge.py           # oneM2M HTTP helpers, CSE probe & m2m:sgn Webhook bridge
+│   └── api.py                   # FastAPI Sidecar Server (:8000), OM2M bridge & Dashboard (/ui)
 ├── simulator/                   # Offline evaluation harness
-│   ├── scenarios.py             # Scenarios A–D (incl. 24h / 1,440-step smart classroom)
+│   ├── scenarios.py             # Scenarios A–D (incl. 24h / 1,440-step) & Demo Scenarios 3–5
 │   ├── runner.py                # Batch runner for 5 baselines × 6 metrics
 │   ├── plot_results.py          # Generates report-ready PNG/SVG charts
 │   └── results/                 # benchmark_summary.json, benchmark_metrics.csv, figures/
 ├── dashboard/                   # Offline-first Web Demo Dashboard (zero external CDNs)
 │   ├── app.py                   # Optional launcher (--port 8000 or 8501)
-│   └── static/                  # HTML/CSS/JS + vendored Chart.js & Cytoscape.js
+│   └── static/                  # HTML/CSS/JS, 12-step PPT deck, presenter.html, static_engine.js
+├── docs/                        # GitHub Pages static bundle built from Single Source of Truth
+├── scripts/
+│   ├── build_gh_pages.py        # Builds docs/ static site (with .nojekyll, data/, figures/)
+│   ├── om2m_bootstrap.py        # Idempotent OM2M check/init CLI (om2m-check, om2m-init)
+│   └── om2m_sensor_sim.py       # Virtual sensor m2m:cin injector CLI (om2m-sim)
 ├── om2m_integration/            # Eclipse OM2M Semantic IPE glue code (Java 8, JDK only)
 │   ├── CoordinatorClient.java   # Pure HttpURLConnection client + built-in JSON parser
-│   ├── ActionDispatcher.java    # Deduplication & state-diffing oneM2M m2m:cin sender
+│   ├── ActionDispatcher.java    # Configurable dedup & state-diffing oneM2M m2m:cin sender
+│   ├── SemanticIpeBridge.java   # Pure JDK 8 Jena/SPARQL -> Sidecar -> OM2M bridge & fallback
 │   ├── sample_rules.sparql      # Extended Lab 7 Apache Jena SPARQL rule definitions
 │   └── Om2mIntegrationSelfTest.java
-├── tests/                       # Pytest golden regression, API contract, & hygiene tests
+├── tests/                       # Pytest golden, API, OM2M integration & hygiene tests
+├── .env.example                 # Eclipse OM2M IN-CSE / MN-CSE configuration template
+├── OM2M_INTEGRATION_GUIDE.md    # Step-by-step manual for existing MN-CSE / IN-CSE
+├── PRESENTATION_SCRIPT.md       # 12-step PPT presentation script & speaker notes
+├── GITHUB_PAGES_GUIDE.md        # GitHub Pages deployment guide
 ├── requirements.txt
 └── pyproject.toml
 ```
@@ -92,21 +104,41 @@ uv run iot-demo --port 8501  # Custom port
 ```
 
 API endpoints:
-- `POST /api/v1/coordinate` — strict REST contract for Eclipse OM2M Semantic IPE
+- `POST /api/v1/coordinate` — strict REST contract for Eclipse OM2M Semantic IPE (Path A)
+- `POST /api/v1/reset` — resets the persistent Waiting Queue of the sidecar engine
+- `POST /api/v1/om2m/notify` — oneM2M `m2m:sgn` Subscription Webhook receiver (Path B, supports `vrq: true` handshake & `?dry_run=true`)
+- `GET /api/v1/om2m/status` — current OM2M config, live `IN-CSE`/`MN-CSE` probe, sensor & dispatch state
+- `POST /api/v1/om2m/config` — dynamic runtime update of OM2M connection settings
+- `POST /api/v1/om2m/sync_states` — pulls latest actuator states from `Actuators/*/DATA/la`
 - `GET /api/v1/health` — sidecar health check
-- `GET /ui` — offline-first interactive Web Demo Dashboard (with `Mock OM2M` toggle, `Before: FCFS` / `After: Proposed`, live Cytoscape.js conflict graph, live Q&A sliders, waiting queue aging bars, and benchmark tab)
+- `GET /ui` — offline-first interactive Web Demo Dashboard (5 modes, 5 scenarios, 12-step PPT mode, live Cytoscape.js conflict graph, Q&A sliders, Sidecar-only OM2M connection drawer)
+- `GET /ui/presenter` — dual-screen Presenter View with speaker notes synced via `BroadcastChannel` (see [PRESENTATION_SCRIPT.md](PRESENTATION_SCRIPT.md))
 
 ### 5. Deploy to GitHub Pages (Static Browser Mode)
 
 The dashboard automatically switches between **`Sidecar Live`** (FastAPI + OR-Tools) and **`GitHub Pages Static`** (exact in-browser KCG-ILP engine in `dashboard/static/static_engine.js`).
 
 ```bash
-uv run --no-sync python scripts/build_gh_pages.py   # Rebuilds docs/
+uv run build-pages   # Rebuilds docs/ from Single Source of Truth
 ```
 
 See [GITHUB_PAGES_GUIDE.md](GITHUB_PAGES_GUIDE.md) for complete GitHub push & Pages activation steps.
 
-### 6. Compile & Verify Eclipse OM2M Java 8 Integration
+### 6. Connect to Existing Eclipse OM2M (`MN-CSE` & `IN-CSE`)
+
+Defaults match Eclipse OM2M out of the box (`IN-CSE:8080/~/in-cse/in-name`, `MN-CSE:8282/~/mn-cse/mn-name`, `admin:admin`). Copy `.env.example` to `.env` only if you need custom ports, origins, or AE/CNT names.
+
+```bash
+uv run om2m-check                          # Read-only IN/MN connectivity & registration check
+uv run om2m-init --dry-run                 # Preview idempotent resource tree creation
+uv run om2m-init                           # Create Sensors (MN), Actuators (IN) & initial CINs
+uv run om2m-init --with-subscriptions      # Path B: also register SUBs (start Sidecar first)
+uv run om2m-sim --scenario 1               # Inject virtual sensor m2m:cin into MN-CSE
+```
+
+See [OM2M_INTEGRATION_GUIDE.md](OM2M_INTEGRATION_GUIDE.md) for the complete architecture, resource tree, headers, Path A vs Path B setup, and troubleshooting guide.
+
+### 7. Compile & Verify Eclipse OM2M Java 8 Integration
 
 ```bash
 javac -Xlint:all om2m_integration/*.java

@@ -1204,3 +1204,119 @@ body.presentation-focus .manual-controls {
   color: #1d4ed8;
   border-color: #bfdbfe;
 }
+
+.om2m-btn {
+  border: 1px solid #cbd5e1;
+  background: var(--surface);
+  color: var(--text);
+  padding: 5px 11px;
+  border-radius: 8px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 150ms ease, border-color 150ms ease;
+}
+
+.om2m-btn:hover {
+  background: #eff6ff;
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.om2m-drawer {
+  margin-bottom: 14px;
+  border: 1px solid #bfdbfe;
+  background: #f8fbff;
+}
+
+.om2m-drawer-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.om2m-drawer-head h2 {
+  margin: 0;
+  font-size: 0.98rem;
+}
+
+.om2m-drawer-sub {
+  margin: 2px 0 0;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.om2m-status-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.om2m-pill {
+  font-size: 0.76rem;
+  font-weight: 700;
+  font-family: var(--mono);
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+}
+
+.om2m-pill.unknown {
+  background: var(--surface-alt);
+  color: var(--text-muted);
+}
+
+.om2m-pill.ok {
+  background: var(--success-bg);
+  color: var(--success);
+  border-color: #a7f3d0;
+}
+
+.om2m-pill.fail {
+  background: var(--danger-bg);
+  color: var(--danger);
+  border-color: #fecaca;
+}
+
+.om2m-feedback {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  margin-left: auto;
+}
+
+.om2m-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.om2m-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.om2m-field input,
+.om2m-field select {
+  padding: 6px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 0.8rem;
+}
+
+.om2m-actions-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}

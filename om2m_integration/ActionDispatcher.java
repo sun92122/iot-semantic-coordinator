@@ -25,6 +25,16 @@ public class ActionDispatcher {
         this(new HttpOm2mCinSender("http://localhost:8080", "admin:admin"));
     }
 
+    public ActionDispatcher(
+            String cseBaseUrl,
+            String cseId,
+            String cseName,
+            String actuatorsAe,
+            String dataContainer,
+            String origin) {
+        this(new HttpOm2mCinSender(cseBaseUrl, cseId, cseName, actuatorsAe, dataContainer, origin));
+    }
+
     public ActionDispatcher(CinSender sender) {
         this.sender = sender;
     }
@@ -73,19 +83,42 @@ public class ActionDispatcher {
         return dispatched;
     }
 
-    /** Default JDK HttpURLConnection sender targeting Eclipse OM2M IN-CSE m2m:cin endpoint. */
+    /** Default JDK HttpURLConnection sender targeting Eclipse OM2M m2m:cin endpoint. */
     public static class HttpOm2mCinSender implements CinSender {
-        private final String inCseBaseUrl;
+        private final String cseBaseUrl;
+        private final String cseId;
+        private final String cseName;
+        private final String actuatorsAe;
+        private final String dataContainer;
         private final String origin;
 
         public HttpOm2mCinSender(String inCseBaseUrl, String origin) {
-            this.inCseBaseUrl = inCseBaseUrl;
-            this.origin = origin;
+            this(inCseBaseUrl, "in-cse", "in-name", "Actuators", "DATA", origin);
+        }
+
+        public HttpOm2mCinSender(
+                String cseBaseUrl,
+                String cseId,
+                String cseName,
+                String actuatorsAe,
+                String dataContainer,
+                String origin) {
+            this.cseBaseUrl = cseBaseUrl == null ? "" : cseBaseUrl.replaceAll("/+$", "");
+            this.cseId = cseId == null ? "in-cse" : cseId.replaceAll("^/+|/+$", "");
+            this.cseName = cseName == null ? "in-name" : cseName.replaceAll("^/+|/+$", "");
+            this.actuatorsAe = actuatorsAe == null ? "Actuators" : actuatorsAe.replaceAll("^/+|/+$", "");
+            this.dataContainer = dataContainer == null ? "DATA" : dataContainer.replaceAll("^/+|/+$", "");
+            this.origin = origin == null ? "admin:admin" : origin;
+        }
+
+        public String buildEndpoint(String targetDevice) {
+            String dev = targetDevice == null ? "" : targetDevice.replaceAll("^/+|/+$", "");
+            return cseBaseUrl + "/~/" + cseId + "/" + cseName + "/" + actuatorsAe + "/" + dev + "/" + dataContainer;
         }
 
         @Override
         public int sendCin(String targetDevice, String action, long timestamp) throws IOException {
-            String endpoint = inCseBaseUrl + "/~/in-cse/in-name/Actuators/" + targetDevice + "/DATA";
+            String endpoint = buildEndpoint(targetDevice);
             String content = "{\\\"device\\\":\\\"" + targetDevice + "\\\",\\\"action\\\":\\\"" + action
                     + "\\\",\\\"ts\\\":" + timestamp + "}";
             String payload = "{\"m2m:cin\":{\"cnf\":\"text/plain:0\",\"con\":\"" + content + "\"}}";

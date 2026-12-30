@@ -5,6 +5,8 @@
 - **建議 Demo 時長**：**3.5 – 4.5 分鐘**（穿插於簡報「實作架構」之後、「實驗數據與結論」之前，或於報告尾聲一氣呵成展示）
 - **核心展示目標**：讓評審在 4 分鐘內親眼看見 **(1) 無協調時的混亂**、**(2) 衝突圖自動消解互斥指令**、**(3) 3,000 W 供電上限下的最佳化排程與省電平手決策**、**(4) 等待佇列動態防飢餓**，以及 **(5) 確實與 Eclipse OM2M 端對端整合**。
 
+> **專案現況對齊說明**：互動儀表板已完成實作並支援 **5 種演算法模式、5 套劇本、12 步 PPT 簡報快捷操作**（`uv run start` 啟動於 `http://127.0.0.1:8000/ui`，雙螢幕講者視窗為 `/ui/presenter`）。完整 12 步逐字稿請見 [PRESENTATION_SCRIPT.md](PRESENTATION_SCRIPT.md)，GitHub Pages 靜態部署請見 [GITHUB_PAGES_GUIDE.md](GITHUB_PAGES_GUIDE.md)，既有 `MN-CSE` / `IN-CSE` 實機初始化與雙路徑對接請見 [OM2M_INTEGRATION_GUIDE.md](OM2M_INTEGRATION_GUIDE.md)。
+
 ---
 
 ## 1. 為什麼不要只展示終端機 Log？——推薦「雙視窗視覺化架構」
@@ -113,9 +115,9 @@
 
 - [ ] **關閉外網依賴**：確認所有 API、前端函式庫（Chart.js / Cytoscape.js）與字體皆為 **本機載入 (Local Assets)**，斷網也能完整顯示。
 - [ ] **確認 4 個核心服務 Port 正常**：
-  - Eclipse OM2M IN-CSE (`8080`) / MN-CSE (`8282`)
-  - Python Coordination Sidecar (`8000`)
-  - Web Demo Dashboard (`8501` 或 `8000/ui`)
+  - Eclipse OM2M IN-CSE (`8080`) / MN-CSE (`8282`) — 可先執行 `uv run om2m-check` 驗證連線與註冊狀態；若尚未建立資源樹，執行 `uv run om2m-init`（或路徑 B 使用 `uv run om2m-init --with-subscriptions`），詳見 [OM2M_INTEGRATION_GUIDE.md](OM2M_INTEGRATION_GUIDE.md)
+  - Python Coordination Sidecar (`8000`) — 以 `uv run start` 啟動
+  - Web Demo Dashboard (`8000/ui`，講者視窗 `8000/ui/presenter`)
 - [ ] **預熱求解器 (Warm-up)**：上台前先點過一次劇本 1、2、3，確保 Python/PuLP 與 JVM 完成 JIT 預熱（避免第一次呼叫出現冷啟動高延遲），然後按 **[重置狀態]** 清空畫面。
 - [ ] **視覺可讀性檢查**：瀏覽器縮放調至 **125%–150%**，系統開啟**勿擾模式 (Do Not Disturb)** 避免 LINE/Email 通知彈出，筆電接上電源並關閉自動休眠。
 - [ ] **備援影片就緒**：確認 `demo_backup.mp4` 已放在桌面與簡報備用頁，且可順利播放。
