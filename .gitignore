@@ -5,3 +5,6 @@ __pycache__/
 *.class
 .DS_Store
 .env
+
+# local development files
+dev/*.md
