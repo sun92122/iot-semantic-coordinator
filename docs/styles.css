@@ -801,10 +801,7 @@ input[type="range"] {
   }
 }
 
-/* ==================== Added: Multi-Scenario & PPT Presentation Mode ==================== */
-.container.has-ppt-bar {
-  padding-bottom: 94px;
-}
+/* ==================== Added: Multi-Scenario & Presenter Controls ==================== */
 
 .mode-btn.neutral.active {
   background: var(--primary);
@@ -996,189 +993,23 @@ body.presentation-focus .manual-controls {
   display: none !important;
 }
 
-/* Collapsible Speaker Notes Drawer [N] */
-.notes-drawer {
-  position: fixed;
-  left: 16px;
-  right: 16px;
-  bottom: 68px;
-  max-height: 230px;
-  overflow-y: auto;
-  background: #0f172a;
-  color: #f8fafc;
-  border: 1px solid #334155;
-  border-radius: 12px;
-  padding: 12px 18px;
-  z-index: 40;
-  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.35);
-}
-
-.notes-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-  margin-bottom: 8px;
-}
-
-.notes-act {
-  background: rgba(251, 191, 36, 0.18);
-  color: #fde68a;
-  font-size: 0.72rem;
-  font-weight: 700;
-  padding: 2px 8px;
-  border-radius: 6px;
-  margin-right: 8px;
-}
-
-.notes-metrics {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.notes-pill {
-  background: rgba(52, 211, 153, 0.16);
-  color: #6ee7b7;
-  font-size: 0.72rem;
-  font-weight: 700;
-  padding: 2px 8px;
-  border-radius: 6px;
-}
-
-.notes-script {
-  margin: 0 0 6px;
-  font-size: 0.96rem;
-  line-height: 1.68;
-}
-
-.notes-cue {
-  color: #fcd34d;
-  font-size: 0.78rem;
-  font-weight: 600;
-}
-
-/* Fixed Bottom PPT Presentation Bar */
-.ppt-bar {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 50;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 18px;
-  background: rgba(15, 23, 42, 0.96);
-  color: #f8fafc;
-  border-top: 1px solid #334155;
-  backdrop-filter: blur(8px);
-  user-select: none;
-  flex-wrap: wrap;
-}
-
-.ppt-nav, .ppt-tools {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.ppt-btn {
-  border: 1px solid #475569;
-  background: #1e293b;
-  color: #f8fafc;
-  padding: 7px 14px;
+.presenter-btn {
+  border: 1px solid #bfdbfe;
+  background: #eff6ff;
+  color: var(--primary);
+  padding: 5px 11px;
   border-radius: 8px;
-  font-size: 0.84rem;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.ppt-btn.primary {
-  background: #2563eb;
-  border-color: #3b82f6;
-}
-
-.ppt-btn:hover:not(:disabled) {
-  filter: brightness(1.12);
-}
-
-.ppt-btn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-.ppt-step-badge {
-  font-family: var(--mono);
-  font-size: 0.85rem;
-  font-weight: 800;
-  color: #38bdf8;
-  min-width: 54px;
-  text-align: center;
-}
-
-.ppt-center {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  flex: 1;
-  min-width: 220px;
-}
-
-.ppt-current-title {
-  font-size: 0.84rem;
-  font-weight: 700;
-  color: #f1f5f9;
-  text-align: center;
-}
-
-.ppt-dots {
-  display: flex;
-  gap: 6px;
-}
-
-.ppt-dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 999px;
-  border: none;
-  background: #475569;
-  padding: 0;
-  cursor: pointer;
-  transition: width 180ms ease, background 180ms ease;
-}
-
-.ppt-dot.done {
-  background: #34d399;
-}
-
-.ppt-dot.active {
-  width: 24px;
-  background: #38bdf8;
-}
-
-.ppt-tool-btn {
-  border: 1px solid #475569;
-  background: #1e293b;
-  color: #e2e8f0;
-  padding: 6px 10px;
-  border-radius: 7px;
   font-size: 0.78rem;
-  font-weight: 600;
+  font-weight: 700;
   cursor: pointer;
+  white-space: nowrap;
+  transition: background 150ms ease, border-color 150ms ease, color 150ms ease;
 }
 
-.ppt-tool-btn.active {
-  background: #0284c7;
-  border-color: #38bdf8;
+.presenter-btn:hover {
+  background: var(--primary);
+  border-color: var(--primary);
   color: #fff;
-}
-
-.ppt-tool-btn:hover {
-  background: #334155;
 }
 
 .runtime-badge {

@@ -39,10 +39,11 @@
         <span>Mock OM2M</span>
       </label>
       <button id="btn-om2m-settings" class="om2m-btn hidden" type="button" title="檢視或設定 Eclipse OM2M IN-CSE / MN-CSE 連線">OM2M 連線</button>
+      <button id="btn-open-presenter" class="presenter-btn" type="button" title="開啟演示者備忘錄（含逐步演示進度、跳頁控制與逐字稿）">演示者備忘錄</button>
     </div>
   </header>
 
-  <main class="container has-ppt-bar">
+  <main class="container">
     <!-- ==================== TAB 1: LIVE COORDINATION ==================== -->
     <section id="panel-live" class="tab-panel active">
       <!-- Top Control Bar (hidden in Focus Projection Mode [P]) -->
@@ -175,7 +176,7 @@
             </div>
           </div>
           <div id="cy-graph" class="cy-container" aria-label="Dynamic conflict graph">
-            <div id="cy-empty" class="empty-state">按下上方「劇本 1–5」或底部「下一步 (→)」即時生成衝突圖與求解結果</div>
+            <div id="cy-empty" class="empty-state">按下上方「劇本 1–5」或點擊右上角「演示者備忘錄」即時生成衝突圖與求解結果</div>
           </div>
           <div id="fcfs-banner" class="fcfs-banner hidden">
             <strong>FCFS 衝突軌跡：</strong>
@@ -325,39 +326,5 @@
       </div>
     </section>
   </main>
-
-  <!-- ==================== COLLAPSIBLE SPEAKER NOTES DRAWER ==================== -->
-  <aside id="notes-drawer" class="notes-drawer hidden" aria-label="Speaker notes">
-    <div class="notes-head">
-      <div>
-        <span id="notes-act" class="notes-act">Act 0</span>
-        <strong id="notes-title">講師逐字稿</strong>
-      </div>
-      <div id="notes-metrics" class="notes-metrics"></div>
-      <button id="btn-notes-close" class="ppt-tool-btn" type="button">收合 (N)</button>
-    </div>
-    <p id="notes-script" class="notes-script"></p>
-    <div id="notes-cue" class="notes-cue"></div>
-  </aside>
-
-  <!-- ==================== FIXED PPT PRESENTATION BAR ==================== -->
-  <footer id="ppt-bar" class="ppt-bar" aria-label="Presentation controls">
-    <div class="ppt-nav">
-      <button id="ppt-prev" class="ppt-btn" type="button" title="上一步 (← / PageUp)">◀ 上一步</button>
-      <span id="ppt-step-badge" class="ppt-step-badge">1 / 12</span>
-      <button id="ppt-next" class="ppt-btn primary" type="button" title="下一步 (→ / PageDown / Space)">下一步 ▶</button>
-    </div>
-
-    <div class="ppt-center">
-      <div id="ppt-current-title" class="ppt-current-title">Act 0｜初始環境與架構介紹</div>
-      <div id="ppt-dots" class="ppt-dots" aria-label="Slide progress"></div>
-    </div>
-
-    <div class="ppt-tools">
-      <button id="ppt-btn-notes" class="ppt-tool-btn" type="button" title="切換逐字稿提詞抽屜 (N)">逐字稿 (N)</button>
-      <button id="ppt-btn-presenter" class="ppt-tool-btn" type="button" title="另開雙螢幕獨立講師提詞視窗">雙螢幕提詞窗</button>
-      <button id="ppt-btn-focus" class="ppt-tool-btn" type="button" title="隱藏手動按鈕以最大化投影畫面 (P)">專注模式 (P)</button>
-    </div>
-  </footer>
 </body>
 </html>

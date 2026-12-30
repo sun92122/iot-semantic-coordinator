@@ -3,12 +3,13 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Presenter View — 講師雙螢幕提詞器</title>
+  <title>Presenter View — 演示者備忘錄</title>
   <script src="./presentation_deck.js" defer></script>
   <style>
     :root {
       --bg: #0f172a;
       --surface: #1e293b;
+      --surface-soft: #162033;
       --border: #334155;
       --text: #f8fafc;
       --muted: #94a3b8;
@@ -28,7 +29,7 @@
       display: flex;
       flex-direction: column;
       padding: 18px 22px;
-      gap: 14px;
+      gap: 12px;
     }
     .topbar {
       display: flex;
@@ -39,28 +40,39 @@
       border-bottom: 1px solid var(--border);
       flex-wrap: wrap;
     }
+    .topbar-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .window-label {
+      font-size: 1rem;
+      font-weight: 800;
+      letter-spacing: 0.01em;
+      color: #e2e8f0;
+    }
     .step-badge {
       background: rgba(56, 189, 248, 0.16);
       color: var(--accent);
       border: 1px solid rgba(56, 189, 248, 0.45);
       font-family: var(--mono);
       font-weight: 800;
-      padding: 5px 12px;
+      padding: 4px 11px;
       border-radius: 999px;
-      font-size: 0.95rem;
+      font-size: 0.9rem;
     }
     .act-label {
       color: var(--amber);
-      font-size: 0.9rem;
+      font-size: 0.88rem;
       font-weight: 700;
-      margin-left: 8px;
     }
     .timer-box {
       display: flex;
       align-items: center;
       gap: 8px;
       font-family: var(--mono);
-      font-size: 1.05rem;
+      font-size: 1.02rem;
       background: var(--surface);
       padding: 6px 12px;
       border-radius: 10px;
@@ -77,9 +89,65 @@
       cursor: pointer;
     }
     .timer-btn:hover { background: #475569; }
+
+    /* Relocated Stepwise Progress Panel */
+    .progress-panel {
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+    .progress-dots-wrap {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .progress-caption {
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+    .p-dots {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      flex-wrap: wrap;
+    }
+    .p-dot {
+      width: 11px;
+      height: 11px;
+      border-radius: 999px;
+      border: none;
+      background: #475569;
+      padding: 0;
+      cursor: pointer;
+      transition: width 180ms ease, background 180ms ease;
+    }
+    .p-dot:hover { background: #94a3b8; }
+    .p-dot.done { background: var(--green); }
+    .p-dot.active { width: 28px; background: var(--accent); }
+    .step-select {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-family: var(--font);
+      font-size: 0.84rem;
+      min-width: 240px;
+      max-width: 100%;
+    }
+
     .title {
-      margin: 0;
-      font-size: 1.55rem;
+      margin: 2px 0 0;
+      font-size: 1.5rem;
       font-weight: 800;
     }
     .metrics {
@@ -93,7 +161,7 @@
       border: 1px solid rgba(52, 211, 153, 0.4);
       padding: 4px 12px;
       border-radius: 8px;
-      font-size: 0.88rem;
+      font-size: 0.86rem;
       font-weight: 700;
     }
     .script-card {
@@ -102,7 +170,7 @@
       border: 1px solid var(--border);
       border-radius: 14px;
       padding: 20px 24px;
-      font-size: 1.32rem;
+      font-size: 1.28rem;
       line-height: 1.78;
       letter-spacing: 0.01em;
       overflow-y: auto;
@@ -113,39 +181,64 @@
       color: #fde68a;
       border-radius: 10px;
       padding: 10px 14px;
-      font-size: 0.92rem;
+      font-size: 0.9rem;
       font-weight: 600;
     }
     .controls {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      gap: 12px;
-      padding-top: 8px;
+      gap: 10px;
+      padding-top: 10px;
       border-top: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+    .controls-mid {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
     }
     .nav-btn {
       border: none;
       border-radius: 10px;
-      padding: 11px 22px;
-      font-size: 1rem;
+      padding: 10px 20px;
+      font-size: 0.96rem;
       font-weight: 700;
       cursor: pointer;
     }
     .nav-btn.prev { background: #334155; color: #f8fafc; }
     .nav-btn.next { background: #0284c7; color: #ffffff; }
-    .nav-btn:hover { filter: brightness(1.1); }
+    .nav-btn:hover:not(:disabled) { filter: brightness(1.1); }
     .nav-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .tool-btn {
+      border: 1px solid #475569;
+      background: var(--surface);
+      color: #e2e8f0;
+      padding: 9px 13px;
+      border-radius: 9px;
+      font-size: 0.84rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .tool-btn:hover { background: #334155; }
+    .tool-btn.active {
+      background: #0284c7;
+      border-color: var(--accent);
+      color: #fff;
+    }
     .hint {
       color: var(--muted);
-      font-size: 0.8rem;
+      font-size: 0.78rem;
       font-family: var(--mono);
+      text-align: center;
     }
   </style>
 </head>
 <body>
   <div class="topbar">
-    <div>
+    <div class="topbar-left">
+      <span class="window-label">演示者備忘錄</span>
       <span id="p-badge" class="step-badge">Step 1 / 12</span>
       <span id="p-act" class="act-label">Act 0</span>
     </div>
@@ -156,6 +249,15 @@
     </div>
   </div>
 
+  <!-- Stepwise Progress Bar & Jump Controls (relocated from main demo page) -->
+  <section class="progress-panel" aria-label="Stepwise presentation progress">
+    <div class="progress-dots-wrap">
+      <span class="progress-caption">演示進度</span>
+      <div id="p-dots" class="p-dots"></div>
+    </div>
+    <select id="p-step-select" class="step-select" aria-label="快速跳至指定步驟"></select>
+  </section>
+
   <h1 id="p-title" class="title">載入簡報資料中…</h1>
   <div id="p-metrics" class="metrics"></div>
   <div id="p-script" class="script-card"></div>
@@ -163,9 +265,13 @@
 
   <div class="controls">
     <button id="p-prev" class="nav-btn prev" type="button">◀ 上一步 (←)</button>
-    <span class="hint">已與投影主視窗同步（BroadcastChannel）· 快捷鍵：← / → / Space / R</span>
+    <div class="controls-mid">
+      <button id="p-reset" class="tool-btn" type="button" title="重置並回到第 1 步 (R)">重置回第 1 步 (R)</button>
+      <button id="p-focus" class="tool-btn" type="button" title="切換主畫面專注投影模式 (P)">專注模式 (P)</button>
+    </div>
     <button id="p-next" class="nav-btn next" type="button">下一步 (→ / Space) ▶</button>
   </div>
+  <div class="hint">已與投影主視窗即時雙向同步（BroadcastChannel）· 快捷鍵：← / → / Space / R / P</div>
 
   <script>
     (() => {
@@ -174,11 +280,34 @@
         ? new BroadcastChannel("iot-demo-presenter")
         : null;
       let idx = 0;
+      let focusMode = false;
       let elapsedSec = 0;
       let timerHandle = null;
 
       const $ = (id) => document.getElementById(id);
       const getDeck = () => window.PRESENTATION_DECK || [];
+
+      function buildProgressControls() {
+        const deck = getDeck();
+        const dotsWrap = $("p-dots");
+        const sel = $("p-step-select");
+        dotsWrap.innerHTML = "";
+        sel.innerHTML = "";
+        deck.forEach((s, i) => {
+          const dot = document.createElement("button");
+          dot.type = "button";
+          dot.className = "p-dot";
+          dot.title = `${s.step}. ${s.title}`;
+          dot.setAttribute("aria-label", `Go to step ${s.step}: ${s.title}`);
+          dot.addEventListener("click", () => gotoStep(i));
+          dotsWrap.appendChild(dot);
+
+          const opt = document.createElement("option");
+          opt.value = String(i);
+          opt.textContent = `${s.step}. ${s.act}｜${s.title}`;
+          sel.appendChild(opt);
+        });
+      }
 
       function render() {
         const deck = getDeck();
@@ -195,6 +324,12 @@
           .join("");
         $("p-prev").disabled = idx === 0;
         $("p-next").disabled = idx === deck.length - 1;
+        $("p-step-select").value = String(idx);
+        $("p-focus").classList.toggle("active", focusMode);
+        Array.from($("p-dots").children).forEach((el, i) => {
+          el.classList.toggle("active", i === idx);
+          el.classList.toggle("done", i < idx);
+        });
       }
 
       function gotoStep(newIdx, broadcast = true) {
@@ -207,6 +342,14 @@
         }
       }
 
+      function toggleFocus() {
+        focusMode = !focusMode;
+        $("p-focus").classList.toggle("active", focusMode);
+        if (channel) {
+          channel.postMessage({ type: "TOGGLE_FOCUS" });
+        }
+      }
+
       function fmtTime(sec) {
         const m = String(Math.floor(sec / 60)).padStart(2, "0");
         const s = String(sec % 60).padStart(2, "0");
@@ -214,9 +357,16 @@
       }
 
       document.addEventListener("DOMContentLoaded", () => {
+        buildProgressControls();
         render();
+
         $("p-prev").addEventListener("click", () => gotoStep(idx - 1));
         $("p-next").addEventListener("click", () => gotoStep(idx + 1));
+        $("p-reset").addEventListener("click", () => gotoStep(0));
+        $("p-focus").addEventListener("click", () => toggleFocus());
+        $("p-step-select").addEventListener("change", (ev) => {
+          gotoStep(Number(ev.target.value));
+        });
 
         $("btn-timer-toggle").addEventListener("click", () => {
           if (timerHandle) {
@@ -239,6 +389,8 @@
 
         window.addEventListener("keydown", (e) => {
           if (e.ctrlKey || e.metaKey || e.altKey) return;
+          const tag = (e.target && e.target.tagName) || "";
+          if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
           if (e.key === "ArrowRight" || e.key === "PageDown" || e.key === " ") {
             e.preventDefault();
             gotoStep(idx + 1);
@@ -248,13 +400,17 @@
           } else if (e.key === "r" || e.key === "R") {
             e.preventDefault();
             gotoStep(0);
+          } else if (e.key === "p" || e.key === "P") {
+            e.preventDefault();
+            toggleFocus();
           }
         });
 
         if (channel) {
           channel.addEventListener("message", (ev) => {
-            if (ev.data && ev.data.type === "SYNC_STEP" && typeof ev.data.index === "number") {
-              idx = ev.data.index;
+            if (ev.data && ev.data.type === "SYNC_STEP") {
+              if (typeof ev.data.index === "number") idx = ev.data.index;
+              if (typeof ev.data.focusMode === "boolean") focusMode = ev.data.focusMode;
               render();
             }
           });

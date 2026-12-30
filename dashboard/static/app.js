@@ -22,7 +22,6 @@
   let deckIndex = 0;
   let deckBusy = false;
   let focusMode = false;
-  let notesOpen = false;
   let highlightTimer = null;
   let runtimeMode = "static"; // "sidecar" | "static"
 
@@ -616,45 +615,7 @@
     benchmarkLoaded = true;
   }
 
-  /* ================= PPT Presentation Controller ================= */
-  function buildDeckDots() {
-    const deck = getDeck();
-    const wrap = $("ppt-dots");
-    wrap.innerHTML = "";
-    deck.forEach((s, i) => {
-      const dot = document.createElement("button");
-      dot.type = "button";
-      dot.className = `ppt-dot${i === deckIndex ? " active" : ""}`;
-      dot.title = `${s.step}. ${s.title}`;
-      dot.setAttribute("aria-label", `Go to step ${s.step}: ${s.title}`);
-      dot.addEventListener("click", () => goToDeckStep(i));
-      wrap.appendChild(dot);
-    });
-  }
-
-  function updatePresentationChrome() {
-    const deck = getDeck();
-    if (!deck.length) return;
-    const s = deck[deckIndex];
-    $("ppt-step-badge").textContent = `${s.step} / ${deck.length}`;
-    $("ppt-current-title").textContent = `${s.act}｜${s.title}`;
-    $("ppt-prev").disabled = deckIndex === 0;
-    $("ppt-next").disabled = deckIndex === deck.length - 1;
-    Array.from($("ppt-dots").children).forEach((el, i) => {
-      el.classList.toggle("active", i === deckIndex);
-      el.classList.toggle("done", i < deckIndex);
-    });
-
-    // Sync speaker notes drawer
-    $("notes-act").textContent = s.act;
-    $("notes-title").textContent = `Step ${s.step} · ${s.title}`;
-    $("notes-script").textContent = s.script;
-    $("notes-cue").textContent = `💡 翻頁提示：${s.nextCue}`;
-    $("notes-metrics").innerHTML = (s.keyMetrics || [])
-      .map((m) => `<span class="notes-pill">${m}</span>`)
-      .join("");
-  }
-
+  /* ================= Presenter Sync Controller ================= */
   function pulseHighlight(sectionId) {
     document.querySelectorAll(".slide-highlight").forEach((el) => {
       el.classList.remove("slide-highlight");
@@ -665,6 +626,12 @@
     clearTimeout(highlightTimer);
     target.classList.add("slide-highlight");
     highlightTimer = setTimeout(() => target.classList.remove("slide-highlight"), 2800);
+  }
+
+  function broadcastSync() {
+    if (presenterChannel) {
+      presenterChannel.postMessage({ type: "SYNC_STEP", index: deckIndex, focusMode });
+    }
   }
 
   async function goToDeckStep(newIdx, broadcast = true) {
@@ -697,27 +664,18 @@
         }
       }
       if (latestState) renderState(latestState);
-      updatePresentationChrome();
       pulseHighlight(step.highlightId);
-      if (broadcast && presenterChannel) {
-        presenterChannel.postMessage({ type: "SYNC_STEP", index: deckIndex });
-      }
+      if (broadcast) broadcastSync();
     } finally {
       deckBusy = false;
     }
   }
 
-  function toggleNotesDrawer(forceVal = null) {
-    notesOpen = forceVal === null ? !notesOpen : Boolean(forceVal);
-    $("notes-drawer").classList.toggle("hidden", !notesOpen);
-    $("ppt-btn-notes").classList.toggle("active", notesOpen);
-  }
-
-  function toggleFocusMode() {
-    focusMode = !focusMode;
+  function toggleFocusMode(forceVal = null, broadcast = true) {
+    focusMode = forceVal === null ? !focusMode : Boolean(forceVal);
     document.body.classList.toggle("presentation-focus", focusMode);
-    $("ppt-btn-focus").classList.toggle("active", focusMode);
     if (cy) setTimeout(() => cy.resize(), 80);
+    if (broadcast) broadcastSync();
   }
 
   function scheduleRecalc() {
@@ -894,17 +852,15 @@
       });
     }
 
-    // Presentation bar controls
-    $("ppt-prev").addEventListener("click", () => goToDeckStep(deckIndex - 1));
-    $("ppt-next").addEventListener("click", () => goToDeckStep(deckIndex + 1));
-    $("ppt-btn-notes").addEventListener("click", () => toggleNotesDrawer());
-    $("btn-notes-close").addEventListener("click", () => toggleNotesDrawer(false));
-    $("ppt-btn-focus").addEventListener("click", () => toggleFocusMode());
-    $("ppt-btn-presenter").addEventListener("click", () => {
-      window.open("./presenter.html", "iotPresenter", "width=780,height=660");
-    });
+    // Open Presenter Notes window (contains stepwise progress & presentation controls)
+    const openPresenterBtn = $("btn-open-presenter");
+    if (openPresenterBtn) {
+      openPresenterBtn.addEventListener("click", () => {
+        window.open("./presenter.html", "iotPresenter", "width=860,height=720");
+      });
+    }
 
-    // Global PPT/clicker keyboard shortcuts
+    // Global presentation keyboard shortcuts
     window.addEventListener("keydown", (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const tag = (e.target && e.target.tagName) || "";
@@ -918,9 +874,6 @@
       } else if (e.key === "r" || e.key === "R") {
         e.preventDefault();
         goToDeckStep(0);
-      } else if (e.key === "n" || e.key === "N") {
-        e.preventDefault();
-        toggleNotesDrawer();
       } else if (e.key === "p" || e.key === "P") {
         e.preventDefault();
         toggleFocusMode();
@@ -932,16 +885,16 @@
         if (!ev.data) return;
         if (ev.data.type === "GOTO_STEP" && typeof ev.data.index === "number") {
           goToDeckStep(ev.data.index, false);
+        } else if (ev.data.type === "TOGGLE_FOCUS") {
+          toggleFocusMode(null, true);
         } else if (ev.data.type === "REQUEST_SYNC") {
-          presenterChannel.postMessage({ type: "SYNC_STEP", index: deckIndex });
+          broadcastSync();
         }
       });
     }
   }
 
   document.addEventListener("DOMContentLoaded", async () => {
-    buildDeckDots();
-    updatePresentationChrome();
     wireEvents();
     await detectRuntime();
     const initial = await apiCall("/api/v1/demo/state");
