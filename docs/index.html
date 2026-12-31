@@ -210,10 +210,17 @@
             </div>
           </div>
 
-          <h3 class="subhead">主要家電與致動器狀態 Smart Classroom Actuators</h3>
+          <div class="subhead-row">
+            <h3 class="subhead">主要家電與致動器狀態 <small class="subhead-hint">（點擊卡片手動切換）</small></h3>
+            <label class="extra-dev-toggle" title="顯示窗戶與暖氣以測試跨裝置語意衝突">
+              <input type="checkbox" id="chk-extra-devices" />
+              <span>顯示窗戶/暖氣</span>
+            </label>
+          </div>
           <div id="appliance-grid" class="appliance-grid">
             <!-- Rendered dynamically by app.js -->
           </div>
+          <div id="manual-feedback" class="manual-feedback hidden" role="status"></div>
         </article>
       </div>
 

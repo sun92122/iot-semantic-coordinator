@@ -352,6 +352,84 @@ console.log(JSON.stringify(out));
     )
 
 
+def test_api_manual_device_toggle_rules_and_js_parity():
+    client = TestClient(app)
+
+    # 1. Reset -> turn AC (1500), Ventilation (500), Lamp (300) ON = 2,300 W
+    client.post("/api/v1/demo/reset")
+    for dev in ("AC", "Ventilation", "Lamp"):
+        r = client.post("/api/v1/demo/toggle_device", json={"device": dev}).json()
+        assert r["devices"][dev]["state"] == "ON"
+        assert r["manual_feedback"]["level"] == "ok"
+    assert r["active_power_w"] == 2300.0
+    assert r["overload"] is False
+
+    # 2. Try Dehumidifier (800 W -> 3,100 > 3,000 W) in Proposed -> queued, no overload
+    r_q = client.post("/api/v1/demo/toggle_device", json={"device": "Dehumidifier"}).json()
+    assert r_q["devices"]["Dehumidifier"]["state"] == "OFF"
+    assert r_q["active_power_w"] == 2300.0
+    assert r_q["overload"] is False
+    assert r_q["manual_feedback"]["level"] == "queued"
+    assert {q["rule_id"] for q in r_q["waiting_queue"]} == {"R_MAN_DEHUMIDIFIER"}
+
+    # 3. Semantic conflict: AC is ON -> Window OPEN blocked with semantic edge
+    r_win = client.post("/api/v1/demo/toggle_device", json={"device": "Window"}).json()
+    assert r_win["devices"]["Window"]["state"] == "CLOSE"
+    assert r_win["manual_feedback"]["level"] == "conflict"
+    assert any(e["conflict_type"] == "semantic" for e in r_win["graph_edges"])
+
+    # 4. Turn AC OFF -> frees 1,500 W -> Dehumidifier auto-wakes (500 + 300 + 800 = 1,600 W)
+    r_rel = client.post("/api/v1/demo/toggle_device", json={"device": "AC"}).json()
+    assert r_rel["devices"]["AC"]["state"] == "OFF"
+    assert r_rel["devices"]["Dehumidifier"]["state"] == "ON"
+    assert r_rel["active_power_w"] == 1600.0
+    assert r_rel["waiting_queue"] == []
+    assert r_rel["manual_feedback"]["level"] == "ok"
+
+    # 5. Switch to FCFS -> forcing overload (> 3,000 W) is allowed and flagged
+    client.post("/api/v1/demo/recalculate", json={"mode": "fcfs"})
+    r_ov = client.post("/api/v1/demo/toggle_device", json={"device": "AC"}).json()
+    assert r_ov["devices"]["AC"]["state"] == "ON"
+    assert r_ov["active_power_w"] == 3100.0
+    assert r_ov["overload"] is True
+    assert r_ov["manual_feedback"]["level"] == "overload"
+
+    # 6. Exact JS parity via node
+    js_script = r"""
+const E = require('./dashboard/static/static_engine.js');
+const s = new E.StaticDemoSession();
+s.reset();
+s.toggleDevice('AC');
+s.toggleDevice('Ventilation');
+s.toggleDevice('Lamp');
+const q = s.toggleDevice('Dehumidifier');
+const win = s.toggleDevice('Window');
+const rel = s.toggleDevice('AC');
+s.recalculate({ mode: 'fcfs' });
+const ov = s.toggleDevice('AC');
+console.log(JSON.stringify({ q, win, rel, ov }));
+"""
+    proc = subprocess.run(
+        ["node", "-e", js_script],
+        cwd=str(PROJECT_ROOT),
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    js_out = json.loads(proc.stdout)
+    assert js_out["q"]["devices"]["Dehumidifier"]["state"] == "OFF"
+    assert js_out["q"]["manual_feedback"]["level"] == "queued"
+    assert js_out["q"]["active_power_w"] == r_q["active_power_w"] == 2300.0
+    assert js_out["win"]["devices"]["Window"]["state"] == "CLOSE"
+    assert js_out["win"]["manual_feedback"]["level"] == "conflict"
+    assert any(e["conflict_type"] == "semantic" for e in js_out["win"]["graph_edges"])
+    assert js_out["rel"]["devices"]["Dehumidifier"]["state"] == "ON"
+    assert js_out["rel"]["active_power_w"] == r_rel["active_power_w"] == 1600.0
+    assert js_out["rel"]["waiting_queue"] == []
+    assert js_out["ov"]["overload"] is True
+    assert js_out["ov"]["active_power_w"] == 3100.0
+
+
 def test_om2m_integration_no_third_party_jars_or_imports():
     om2m_dir = PROJECT_ROOT / "om2m_integration"
     if not om2m_dir.exists():

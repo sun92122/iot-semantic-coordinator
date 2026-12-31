@@ -24,6 +24,8 @@
   let focusMode = false;
   let highlightTimer = null;
   let runtimeMode = "static"; // "sidecar" | "static"
+  let showExtraDevices = false;
+  let latestDevicesData = {};
 
   const presenterChannel =
     typeof BroadcastChannel !== "undefined"
@@ -366,27 +368,38 @@
   }
 
   function renderAppliances(devices, flickerAC) {
+    latestDevicesData = devices || {};
     const grid = $("appliance-grid");
     grid.innerHTML = "";
     const devList = [...BASE_DEVICES];
+    const extraDefaults = { Window: { state: "CLOSE", power_w: 0 }, Heater: { state: "OFF", power_w: 1500 } };
     EXTRA_DEVICES.forEach((d) => {
-      if (devices && Object.prototype.hasOwnProperty.call(devices, d)) {
+      if (showExtraDevices || (devices && Object.prototype.hasOwnProperty.call(devices, d))) {
         devList.push(d);
       }
     });
     grid.style.gridTemplateColumns = `repeat(${Math.min(devList.length, 7)}, minmax(0, 1fr))`;
 
     devList.forEach((dev) => {
-      const info = devices[dev] || { state: "OFF", power_w: 0 };
+      const info = (devices && devices[dev]) || extraDefaults[dev] || { state: "OFF", power_w: 0 };
       const isOn = info.state === "ON" || info.state === "OPEN";
-      const card = document.createElement("div");
+      const hint = dev === "Window" ? (isOn ? "點擊關窗" : "點擊開窗") : (isOn ? "點擊關閉" : "點擊開啟");
+      const card = document.createElement("button");
+      card.type = "button";
       card.className = `app-card${isOn ? " on" : ""}`;
+      card.setAttribute("data-device", dev);
+      card.title = `${DEVICE_LABELS[dev] || dev} — ${hint}（套用協調規則）`;
       if (flickerAC && dev === "AC") card.classList.add("flicker");
       card.innerHTML = `
         <div class="app-name">${DEVICE_LABELS[dev] || dev}</div>
         <div class="app-power">${Math.round(info.power_w).toLocaleString("en-US")} W</div>
         <span class="app-lamp">${info.state}</span>
+        <span class="app-toggle-hint">${hint}</span>
       `;
+      card.addEventListener("click", async () => {
+        const data = await apiCall("/api/v1/demo/toggle_device", "POST", { device: dev });
+        renderState(data);
+      });
       grid.appendChild(card);
     });
   }
@@ -602,7 +615,22 @@
       $("fcfs-banner").classList.add("hidden");
     }
 
+    if (data.devices && EXTRA_DEVICES.some((d) => Object.prototype.hasOwnProperty.call(data.devices, d))) {
+      showExtraDevices = true;
+      const extraChk = $("chk-extra-devices");
+      if (extraChk) extraChk.checked = true;
+    }
     renderAppliances(data.devices || {}, flickerAC);
+    const mf = $("manual-feedback");
+    if (mf) {
+      if (data.manual_feedback && data.manual_feedback.message) {
+        mf.textContent = data.manual_feedback.message;
+        mf.className = `manual-feedback ${data.manual_feedback.level || "ok"}`;
+      } else {
+        mf.textContent = "";
+        mf.className = "manual-feedback hidden";
+      }
+    }
     renderGraph(data.graph_nodes || [], data.graph_edges || [], data.active_scenario);
     renderComparisonStrip(data.method_comparison || [], currentMode, data.active_scenario);
     renderThrashingCard(data.thrashing_comparison || null);
@@ -842,6 +870,14 @@
     });
 
     $("chk-mock-om2m").addEventListener("change", () => scheduleRecalc());
+
+    const extraChk = $("chk-extra-devices");
+    if (extraChk) {
+      extraChk.addEventListener("change", () => {
+        showExtraDevices = extraChk.checked;
+        renderAppliances(latestDevicesData, false);
+      });
+    }
 
     // Sidecar-only OM2M connection drawer controls
     const setPill = (elId, label, info) => {

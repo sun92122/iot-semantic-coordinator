@@ -1178,6 +1178,8 @@
       this.virtual_elapsed_min = 0;
       this.method_comparison = [];
       this.thrashing_comparison = null;
+      this.manual_override = false;
+      this.manual_feedback = null;
     }
 
     reset() {
@@ -1191,6 +1193,8 @@
       this.dispatched_http_count = 0;
       this.method_comparison = [];
       this.thrashing_comparison = null;
+      this.manual_override = false;
+      this.manual_feedback = null;
       this.device_states = makeClassroomDeviceStates([], this.timestamp);
       return this.snapshot();
     }
@@ -1219,6 +1223,8 @@
       this.engine = new CoordinationEngineJS(makeConfig(this.mode));
       this.virtual_elapsed_min = 0;
       this.thrashing_comparison = null;
+      this.manual_override = false;
+      this.manual_feedback = null;
 
       let pack;
       const sid = String(scenarioId);
@@ -1340,11 +1346,335 @@
       return this.snapshot();
     }
 
+    buildManualGraph(states, extraRules, selectedIds, rejectedIds, queuedIds, ruleWeights, waitingQueue) {
+      const DEVICE_ZH = {
+        AC: "冷氣 AC",
+        Ventilation: "換氣 Ventilation",
+        Dehumidifier: "除濕機 Dehum.",
+        Lamp: "照明 Lamp",
+        WaterHeater: "熱水器 Heater",
+        Window: "窗戶 Window",
+        Heater: "暖氣 SpaceHeat",
+      };
+      const graphRules = [];
+      const weights = Object.assign({}, ruleWeights || {});
+      const sel = new Set(selectedIds || []);
+      const rej = new Set(rejectedIds || []);
+      const que = new Set(queuedIds || []);
+      const seen = new Set();
+      const covered = new Set((extraRules || []).filter((r) => sel.has(r.rule_id)).map((r) => r.target_device));
+
+      for (const [dev, st] of Object.entries(states || {})) {
+        const act = normAction(st.state);
+        if ((act === "ON" || act === "OPEN") && !covered.has(dev)) {
+          const rid = `ACTIVE_${dev.toUpperCase()}`;
+          const pwr = act === "ON" ? Math.round(st.power_w || 0) : 0;
+          graphRules.push({
+            rule_id: rid,
+            target_device: dev,
+            action: act,
+            power_w: st.power_w || 0,
+            base_priority: 0.8,
+            is_boolean_sensor: true,
+            description: `現行運行中：${DEVICE_ZH[dev] || dev} ${act} (${pwr.toLocaleString("en-US")} W)`,
+          });
+          weights[rid] = 1.0;
+          sel.add(rid);
+          seen.add(rid);
+        }
+      }
+      for (const r of extraRules || []) {
+        if (!seen.has(r.rule_id)) {
+          graphRules.push(r);
+          seen.add(r.rule_id);
+        }
+      }
+      for (const qv of waitingQueue || []) {
+        const qr = qv.rule;
+        if (!seen.has(qr.rule_id)) {
+          graphRules.push(qr);
+          weights[qr.rule_id] = Number(qv.current_weight || 0);
+          que.add(qr.rule_id);
+          seen.add(qr.rule_id);
+        }
+      }
+      return exportRuleConflictGraph(graphRules, weights, sel, rej, que);
+    }
+
+    activePowerFromStates(states) {
+      let sum = 0.0;
+      for (const st of Object.values(states || {})) {
+        if (normAction(st.state) === "ON") sum += Number(st.power_w || 0.0);
+      }
+      return sum;
+    }
+
+    toggleDevice(device, targetState) {
+      const DEVICE_ZH = {
+        AC: "冷氣 AC",
+        Ventilation: "換氣 Ventilation",
+        Dehumidifier: "除濕機 Dehum.",
+        Lamp: "照明 Lamp",
+        WaterHeater: "熱水器 Heater",
+        Window: "窗戶 Window",
+        Heater: "暖氣 SpaceHeat",
+      };
+      const dev = String(device || "").trim();
+      if (!(dev in DEFAULT_DEVICE_POWERS) && !(dev in this.device_states)) {
+        throw new Error(`Unknown device: ${dev}`);
+      }
+      if (!(dev in this.device_states)) {
+        this.device_states[dev] = {
+          state: dev === "Window" ? "CLOSE" : "OFF",
+          power_w: DEFAULT_DEVICE_POWERS[dev] || 0.0,
+          last_switch_ts: 0,
+        };
+      }
+      const curState = normAction(this.device_states[dev].state);
+      const tgt = targetState
+        ? normAction(targetState)
+        : dev === "Window"
+          ? curState === "OPEN" ? "CLOSE" : "OPEN"
+          : curState === "ON" ? "OFF" : "ON";
+
+      const devLabel = DEVICE_ZH[dev] || dev;
+      const devPower = Number(this.device_states[dev].power_w || 0.0);
+      this.manual_override = true;
+      this.thrashing_comparison = null;
+      this.method_comparison = [];
+      this.raw_http_count += 1;
+
+      if (tgt === "OFF" || tgt === "CLOSE") {
+        const freedW = curState === "ON" ? devPower : 0.0;
+        this.device_states[dev].state = tgt;
+        this.device_states[dev].last_switch_ts = this.timestamp;
+        if (curState !== tgt) {
+          this.dispatched_http_count += 1;
+          this.logCommands([{ target_device: dev, action: tgt }]);
+        }
+        const origCool = this.engine.cfg.cooldown_seconds;
+        let res;
+        try {
+          this.engine.cfg.cooldown_seconds = 0;
+          res = this.engine.coordinate(
+            { timestamp: this.timestamp, power_budget_w: this.power_budget_w, current_device_states: this.device_states, triggered_rules: [] },
+            this.mode,
+            this.mode === "proposed",
+            null
+          );
+        } finally {
+          this.engine.cfg.cooldown_seconds = origCool;
+        }
+        this.device_states = res.updated_device_states;
+        if (res.actual_dispatched_commands.length > 0) {
+          this.dispatched_http_count += res.actual_dispatched_commands.length;
+          this.logCommands(res.actual_dispatched_commands);
+        }
+        const { gNodes, gEdges } = this.buildManualGraph(
+          this.device_states, [], [], [], res.queued_by_resource, res.rule_weights, res.waiting_queue
+        );
+        res.graph_nodes = gNodes;
+        res.graph_edges = gEdges;
+        this.last_result = res;
+        const woken = res.selected_rules.join(", ");
+        this.manual_feedback = {
+          level: "ok",
+          message: woken
+            ? `已手動關閉 ${devLabel}（釋放 ${Math.round(freedW).toLocaleString("en-US")} W），等待佇列自動喚醒：${woken}。`
+            : `已手動切換 ${devLabel} → ${tgt}（目前總功率 ${Math.round(res.total_allocated_power_w).toLocaleString("en-US")} W / ${Math.round(this.power_budget_w).toLocaleString("en-US")} W）。`,
+        };
+        return this.snapshot();
+      }
+
+      const ruleId = `R_MAN_${dev.toUpperCase()}`;
+      const manualRule = {
+        rule_id: ruleId,
+        target_device: dev,
+        action: tgt,
+        power_w: devPower,
+        base_priority: 0.7,
+        is_boolean_sensor: true,
+        is_safety_critical: false,
+        description: `手動請求：開啟 ${devLabel} (${Math.round(tgt === "ON" ? devPower : 0).toLocaleString("en-US")} W)`,
+      };
+
+      const conflictingActive = [];
+      for (const [otherDev, st] of Object.entries(this.device_states)) {
+        if (otherDev === dev) continue;
+        const oAct = normAction(st.state);
+        if ((oAct === "ON" || oAct === "OPEN") && conflictType(dev, tgt, otherDev, oAct)) {
+          conflictingActive.push([otherDev, oAct]);
+        }
+      }
+
+      if (this.mode === "fcfs") {
+        this.device_states[dev].state = tgt;
+        this.device_states[dev].last_switch_ts = this.timestamp;
+        this.dispatched_http_count += 1;
+        this.logCommands([{ target_device: dev, action: tgt }]);
+        const activePwr = this.activePowerFromStates(this.device_states);
+        const isOver = activePwr > this.power_budget_w + 1e-6;
+        const { gNodes, gEdges } = this.buildManualGraph(
+          this.device_states, [manualRule], [ruleId], [], [], { [ruleId]: 0.6 }, []
+        );
+        this.last_result = {
+          decision_latency_ms: 0.05,
+          total_allocated_power_w: round(activePwr, 1),
+          selected_rules: [ruleId],
+          rejected_by_conflict: [],
+          queued_by_resource: [],
+          dispatch_commands: [{ target_device: dev, action: tgt }],
+          selected_total_weight: 0.6,
+          rule_weights: { [ruleId]: 0.6 },
+          updated_device_states: deepClone(this.device_states),
+          actual_dispatched_commands: [{ target_device: dev, action: tgt }],
+          raw_command_count: 1,
+          state_switches: 1,
+          conflict_count: conflictingActive.length,
+          overload: isOver,
+          waiting_queue: [],
+          graph_nodes: gNodes,
+          graph_edges: gEdges,
+          solver_used: "fcfs_manual",
+          fcfs_trace: [],
+        };
+        if (conflictingActive.length > 0) {
+          const names = conflictingActive.map(([d, a]) => `${DEVICE_ZH[d] || d} ${a}`).join("、");
+          this.manual_feedback = { level: "conflict", message: `[FCFS 無協調] 已強制執行 ${devLabel} ${tgt}，與運行中的 ${names} 發生語意衝突！` };
+        } else if (isOver) {
+          this.manual_feedback = { level: "overload", message: `[FCFS 無協調] 已強制執行 ${devLabel} ${tgt}，總功率 ${Math.round(activePwr).toLocaleString("en-US")} W 超過上限 ${Math.round(this.power_budget_w).toLocaleString("en-US")} W！` };
+        } else {
+          this.manual_feedback = { level: "ok", message: `[FCFS] 已手動切換 ${devLabel} → ${tgt}（目前總功率 ${Math.round(activePwr).toLocaleString("en-US")} W）。` };
+        }
+        return this.snapshot();
+      }
+
+      if (conflictingActive.length > 0) {
+        const names = conflictingActive.map(([d, a]) => `${DEVICE_ZH[d] || d} ${a}`).join("、");
+        manualRule.description = `手動請求：${devLabel} ${tgt}（與運行中的 ${names} 語意衝突，已攔截）`;
+        const activePwr = this.activePowerFromStates(this.device_states);
+        const qViews = this.mode === "proposed" ? this.engine.queue.getViews(this.timestamp, this.engine.cfg) : [];
+        const { gNodes, gEdges } = this.buildManualGraph(
+          this.device_states, [manualRule], [], [ruleId], [], { [ruleId]: 0.6 }, qViews
+        );
+        this.last_result = {
+          decision_latency_ms: 0.08,
+          total_allocated_power_w: round(activePwr, 1),
+          selected_rules: [],
+          rejected_by_conflict: [ruleId],
+          queued_by_resource: qViews.map((q) => q.rule.rule_id),
+          dispatch_commands: [],
+          selected_total_weight: 0.0,
+          rule_weights: { [ruleId]: 0.6 },
+          updated_device_states: deepClone(this.device_states),
+          actual_dispatched_commands: [],
+          raw_command_count: 1,
+          state_switches: 0,
+          conflict_count: 0,
+          overload: activePwr > this.power_budget_w + 1e-6,
+          waiting_queue: qViews,
+          graph_nodes: gNodes,
+          graph_edges: gEdges,
+          solver_used: "conflict_graph_guard",
+          fcfs_trace: [],
+        };
+        this.manual_feedback = { level: "conflict", message: `語意衝突攔截：無法在 ${names} 運行時開啟 ${devLabel} ${tgt}，請先關閉衝突裝置。` };
+        return this.snapshot();
+      }
+
+      const origCool = this.engine.cfg.cooldown_seconds;
+      let res;
+      try {
+        this.engine.cfg.cooldown_seconds = 0;
+        res = this.engine.coordinate(
+          { timestamp: this.timestamp, power_budget_w: this.power_budget_w, current_device_states: this.device_states, triggered_rules: [manualRule] },
+          this.mode,
+          this.mode === "proposed",
+          null
+        );
+      } finally {
+        this.engine.cfg.cooldown_seconds = origCool;
+      }
+      this.device_states = res.updated_device_states;
+      if (res.selected_rules.includes(ruleId)) {
+        if (res.actual_dispatched_commands.length > 0) {
+          this.dispatched_http_count += res.actual_dispatched_commands.length;
+          this.logCommands(res.actual_dispatched_commands);
+        }
+        const { gNodes, gEdges } = this.buildManualGraph(
+          this.device_states, [manualRule], [ruleId], [], res.queued_by_resource, res.rule_weights, res.waiting_queue
+        );
+        res.graph_nodes = gNodes;
+        res.graph_edges = gEdges;
+        this.last_result = res;
+        this.manual_feedback = {
+          level: "ok",
+          message: `已核准手動開啟 ${devLabel} → ${tgt}（總功率 ${Math.round(res.total_allocated_power_w).toLocaleString("en-US")} W / ${Math.round(this.power_budget_w).toLocaleString("en-US")} W）。`,
+        };
+      } else {
+        manualRule.description = `手動請求：${devLabel} ${tgt} (${Math.round(devPower).toLocaleString("en-US")} W，超過上限 ${Math.round(this.power_budget_w).toLocaleString("en-US")} W，排入佇列)`;
+        const qIds = Array.from(new Set([...res.queued_by_resource, ruleId]));
+        const { gNodes, gEdges } = this.buildManualGraph(
+          this.device_states, [manualRule], [], [], qIds, res.rule_weights, res.waiting_queue
+        );
+        res.graph_nodes = gNodes;
+        res.graph_edges = gEdges;
+        this.last_result = res;
+        const proj = Math.round(res.total_allocated_power_w + devPower);
+        this.manual_feedback = {
+          level: "queued",
+          message: `供電上限保護：${devLabel} (${Math.round(devPower).toLocaleString("en-US")} W) 加入後將達 ${proj.toLocaleString("en-US")} W > ${Math.round(this.power_budget_w).toLocaleString("en-US")} W，已保留現行裝置並將請求排入 Waiting Queue。`,
+        };
+      }
+      return this.snapshot();
+    }
+
     recalculate(params) {
       const p = params || {};
       if (p.mode && VALID_MODES.includes(p.mode)) this.mode = p.mode;
       if (p.power_budget_w !== undefined && p.power_budget_w !== null) this.power_budget_w = Number(p.power_budget_w);
       if (p.temperature_c !== undefined && p.temperature_c !== null) this.temperature_c = Number(p.temperature_c);
+
+      if (this.manual_override) {
+        if (this.mode === "fcfs") {
+          const activePwr = this.activePowerFromStates(this.device_states);
+          const isOver = activePwr > this.power_budget_w + 1e-6;
+          if (this.last_result) {
+            this.last_result.total_allocated_power_w = round(activePwr, 1);
+            this.last_result.overload = isOver;
+          }
+          this.manual_feedback = isOver
+            ? { level: "overload", message: `[FCFS 無協調] 目前負載 ${Math.round(activePwr).toLocaleString("en-US")} W 超過上限 ${Math.round(this.power_budget_w).toLocaleString("en-US")} W！` }
+            : null;
+          return this.snapshot();
+        }
+        const origCool = this.engine.cfg.cooldown_seconds;
+        let res;
+        try {
+          this.engine.cfg.cooldown_seconds = 0;
+          res = this.engine.coordinate(
+            { timestamp: this.timestamp, power_budget_w: this.power_budget_w, current_device_states: this.device_states, triggered_rules: [] },
+            this.mode,
+            this.mode === "proposed",
+            null
+          );
+        } finally {
+          this.engine.cfg.cooldown_seconds = origCool;
+        }
+        this.device_states = res.updated_device_states;
+        if (res.actual_dispatched_commands.length > 0) {
+          this.dispatched_http_count += res.actual_dispatched_commands.length;
+          this.logCommands(res.actual_dispatched_commands);
+        }
+        const { gNodes, gEdges } = this.buildManualGraph(
+          this.device_states, [], [], [], res.queued_by_resource, res.rule_weights, res.waiting_queue
+        );
+        res.graph_nodes = gNodes;
+        res.graph_edges = gEdges;
+        this.last_result = res;
+        return this.snapshot();
+      }
+
       if (this.active_scenario) {
         return this.runScenario(this.active_scenario, {
           mode: this.mode,
@@ -1416,6 +1746,7 @@
         method_comparison: this.method_comparison,
         thrashing_comparison: this.thrashing_comparison,
         active_scenario_meta: SCENARIO_META[this.active_scenario || ""] || null,
+        manual_feedback: this.manual_feedback,
       };
     }
   }
@@ -1431,6 +1762,7 @@
     }
     if (url === "/api/v1/demo/fast_forward") return defaultSession.fastForward((body && body.minutes) || 5);
     if (url === "/api/v1/demo/release_ac") return defaultSession.releaseDevice((body && body.device) || "AC");
+    if (url === "/api/v1/demo/toggle_device") return defaultSession.toggleDevice(body && body.device, body && body.target_state);
     if (url === "/api/v1/demo/recalculate") return defaultSession.recalculate(body);
     throw new Error(`Unsupported static endpoint: ${method} ${url}`);
   }
