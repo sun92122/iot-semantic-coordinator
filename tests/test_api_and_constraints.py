@@ -430,6 +430,110 @@ console.log(JSON.stringify({ q, win, rel, ov }));
     assert js_out["ov"]["active_power_w"] == 3100.0
 
 
+def test_manual_toggle_on_top_of_scenarios_and_js_parity():
+    client = TestClient(app)
+
+    # 1. Scenario 1: manual AC ON blocked by safety rule R3
+    client.post("/api/v1/demo/scenario/1", json={"mode": "proposed", "power_budget_w": 3000})
+    s1_ac = client.post("/api/v1/demo/toggle_device", json={"device": "AC"}).json()
+    assert s1_ac["active_scenario"] == "1"
+    assert s1_ac["devices"]["AC"]["state"] == "OFF"
+    assert s1_ac["manual_feedback"]["level"] == "conflict"
+    assert "R3" in s1_ac["manual_feedback"]["message"]
+    s1_ids = {n["rule_id"] for n in s1_ac["graph_nodes"]}
+    assert {"R1", "R2", "R3", "R4", "R5", "R_MAN_AC"}.issubset(s1_ids)
+    assert any(
+        {e["source"], e["target"]} == {"R3", "R_MAN_AC"} and e["conflict_type"] == "direct"
+        for e in s1_ac["graph_edges"]
+    )
+
+    # 2. Scenario 2: manual Dehumidifier ON queued without duplicating R3; AC OFF wakes {R3, R5}; Window OPEN blocked
+    client.post("/api/v1/demo/scenario/2", json={"mode": "proposed", "power_budget_w": 3000})
+    s2_d = client.post("/api/v1/demo/toggle_device", json={"device": "Dehumidifier"}).json()
+    assert s2_d["devices"]["Dehumidifier"]["state"] == "OFF"
+    assert s2_d["manual_feedback"]["level"] == "queued"
+    assert {q["rule_id"] for q in s2_d["waiting_queue"]} == {"R3", "R5"}
+    assert {"R1", "R2", "R3", "R4", "R5", "R_MAN_DEHUMIDIFIER"}.issubset(
+        {n["rule_id"] for n in s2_d["graph_nodes"]}
+    )
+
+    s2_rel = client.post("/api/v1/demo/toggle_device", json={"device": "AC"}).json()
+    assert s2_rel["devices"]["AC"]["state"] == "OFF"
+    assert s2_rel["devices"]["Dehumidifier"]["state"] == "ON"
+    assert s2_rel["devices"]["WaterHeater"]["state"] == "ON"
+    assert s2_rel["active_power_w"] == 2800.0
+    assert s2_rel["waiting_queue"] == []
+    s2_status = {n["rule_id"]: n["status"] for n in s2_rel["graph_nodes"]}
+    assert s2_status["R_MAN_AC"] == "selected"
+    assert s2_status["R1"] == "conflict"
+
+    # Dehumidifier is ON -> Window OPEN blocked by semantic conflict
+    s2_win = client.post("/api/v1/demo/toggle_device", json={"device": "Window"}).json()
+    assert s2_win["devices"]["Window"]["state"] == "CLOSE"
+    assert s2_win["manual_feedback"]["level"] == "conflict"
+    assert any(e["conflict_type"] == "semantic" for e in s2_win["graph_edges"])
+
+    # 3. Scenario 3: Window blocked while AC ON -> AC OFF -> Window OPEN succeeds
+    client.post("/api/v1/demo/scenario/3", json={"mode": "proposed", "power_budget_w": 2000})
+    s3_win_blk = client.post("/api/v1/demo/toggle_device", json={"device": "Window"}).json()
+    assert s3_win_blk["devices"]["Window"]["state"] == "CLOSE"
+    assert s3_win_blk["manual_feedback"]["level"] == "conflict"
+    assert any(e["conflict_type"] == "semantic" for e in s3_win_blk["graph_edges"])
+
+    client.post("/api/v1/demo/toggle_device", json={"device": "AC"})
+    s3_win_ok = client.post("/api/v1/demo/toggle_device", json={"device": "Window"}).json()
+    assert s3_win_ok["devices"]["Window"]["state"] == "OPEN"
+    assert s3_win_ok["active_power_w"] == 300.0
+    assert s3_win_ok["manual_feedback"]["level"] == "ok"
+
+    # 4. Scenario 4: manual AC ON blocked by safety rule R_SAFE
+    client.post("/api/v1/demo/scenario/4", json={"mode": "proposed", "power_budget_w": 3000})
+    s4_ac = client.post("/api/v1/demo/toggle_device", json={"device": "AC"}).json()
+    assert s4_ac["devices"]["AC"]["state"] == "OFF"
+    assert s4_ac["manual_feedback"]["level"] == "conflict"
+    assert "R_SAFE" in s4_ac["manual_feedback"]["message"]
+
+    # 5. JS parity via node
+    js_script = r"""
+const E = require('./dashboard/static/static_engine.js');
+const s = new E.StaticDemoSession();
+s.runScenario('1', { mode: 'proposed', power_budget_w: 3000 });
+const s1_ac = s.toggleDevice('AC');
+s.runScenario('2', { mode: 'proposed', power_budget_w: 3000 });
+const s2_d = s.toggleDevice('Dehumidifier');
+const s2_rel = s.toggleDevice('AC');
+const s2_win = s.toggleDevice('Window');
+s.runScenario('3', { mode: 'proposed', power_budget_w: 2000 });
+const s3_win_blk = s.toggleDevice('Window');
+s.toggleDevice('AC');
+const s3_win_ok = s.toggleDevice('Window');
+s.runScenario('4', { mode: 'proposed', power_budget_w: 3000 });
+const s4_ac = s.toggleDevice('AC');
+console.log(JSON.stringify({ s1_ac, s2_d, s2_rel, s2_win, s3_win_blk, s3_win_ok, s4_ac }));
+"""
+    proc = subprocess.run(
+        ["node", "-e", js_script],
+        cwd=str(PROJECT_ROOT),
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    j = json.loads(proc.stdout)
+    assert j["s1_ac"]["devices"]["AC"]["state"] == "OFF"
+    assert j["s1_ac"]["manual_feedback"]["level"] == "conflict"
+    assert "R3" in j["s1_ac"]["manual_feedback"]["message"]
+    assert {q["rule_id"] for q in j["s2_d"]["waiting_queue"]} == {"R3", "R5"}
+    assert j["s2_rel"]["active_power_w"] == 2800.0
+    assert j["s2_rel"]["waiting_queue"] == []
+    assert j["s2_win"]["devices"]["Window"]["state"] == "CLOSE"
+    assert j["s2_win"]["manual_feedback"]["level"] == "conflict"
+    assert j["s3_win_blk"]["devices"]["Window"]["state"] == "CLOSE"
+    assert j["s3_win_ok"]["devices"]["Window"]["state"] == "OPEN"
+    assert j["s3_win_ok"]["active_power_w"] == 300.0
+    assert j["s4_ac"]["devices"]["AC"]["state"] == "OFF"
+    assert "R_SAFE" in j["s4_ac"]["manual_feedback"]["message"]
+
+
 def test_om2m_integration_no_third_party_jars_or_imports():
     om2m_dir = PROJECT_ROOT / "om2m_integration"
     if not om2m_dir.exists():

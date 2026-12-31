@@ -1180,6 +1180,9 @@
       this.thrashing_comparison = null;
       this.manual_override = false;
       this.manual_feedback = null;
+      this.scenario_rules = [];
+      this.scenario_external_wait = null;
+      this.manual_rules = {};
     }
 
     reset() {
@@ -1195,6 +1198,9 @@
       this.thrashing_comparison = null;
       this.manual_override = false;
       this.manual_feedback = null;
+      this.scenario_rules = [];
+      this.scenario_external_wait = null;
+      this.manual_rules = {};
       this.device_states = makeClassroomDeviceStates([], this.timestamp);
       return this.snapshot();
     }
@@ -1225,6 +1231,9 @@
       this.thrashing_comparison = null;
       this.manual_override = false;
       this.manual_feedback = null;
+      this.scenario_rules = [];
+      this.scenario_external_wait = null;
+      this.manual_rules = {};
 
       let pack;
       const sid = String(scenarioId);
@@ -1255,6 +1264,9 @@
         const [res, updStates] = lastOut[displayKey];
         this.device_states = updStates;
         this.last_result = res;
+        const s5Pack = scenario5Steps(this.timestamp, this.power_budget_w);
+        this.scenario_rules = s5Pack.steps.length > 0 ? deepClone(s5Pack.steps[s5Pack.steps.length - 1].rules) : [];
+        this.scenario_external_wait = null;
         this.raw_http_count = payload.timeline.length;
         this.dispatched_http_count = payload.summary_switches[displayKey] || 0;
         this.method_comparison = [
@@ -1276,6 +1288,8 @@
       );
       this.device_states = res.updated_device_states;
       this.last_result = res;
+      this.scenario_rules = deepClone(pack.rules);
+      this.scenario_external_wait = pack.externalWait ? Object.assign({}, pack.externalWait) : null;
       this.method_comparison = buildMethodComparison(pack.states, pack.rules, pack.budget, this.timestamp, pack.externalWait);
       this.raw_http_count = res.raw_command_count;
       this.dispatched_http_count = res.dispatch_commands.length;
@@ -1346,7 +1360,63 @@
       return this.snapshot();
     }
 
+    buildScenarioManualGraph(states, extraRules, explicitConflicts, explicitQueued, ruleWeights, waitingQueue) {
+      const baseWeights = Object.assign({}, (this.last_result && this.last_result.rule_weights) || {}, ruleWeights || {});
+      const qMap = {};
+      for (const qv of waitingQueue || []) {
+        qMap[qv.rule.rule_id] = Number(qv.current_weight || 0);
+        baseWeights[qv.rule.rule_id] = qMap[qv.rule.rule_id];
+      }
+      const combined = [];
+      const seen = new Set();
+      for (const r of [...this.scenario_rules, ...Object.values(this.manual_rules || {}), ...(extraRules || [])]) {
+        if (!seen.has(r.rule_id)) {
+          combined.push(r);
+          seen.add(r.rule_id);
+        }
+      }
+      for (const qv of waitingQueue || []) {
+        if (!seen.has(qv.rule.rule_id)) {
+          combined.push(qv.rule);
+          seen.add(qv.rule.rule_id);
+        }
+      }
+      const activePairs = [];
+      for (const [d, st] of Object.entries(states || {})) {
+        const a = normAction(st.state);
+        if (a === "ON" || a === "OPEN") activePairs.push([d, a]);
+      }
+      const expC = new Set(explicitConflicts || []);
+      const expQ = new Set(explicitQueued || []);
+      const sel = new Set();
+      const rej = new Set();
+      const que = new Set();
+      // Pass 1: classify explicitly conflicted, queued, and currently active rules
+      for (const r of combined) {
+        const rid = r.rule_id;
+        const act = normAction(r.action);
+        const cur = states[r.target_device] ? normAction(states[r.target_device].state) : (r.target_device === "Window" ? "CLOSE" : "OFF");
+        if (expC.has(rid)) rej.add(rid);
+        else if (expQ.has(rid) || qMap[rid] !== undefined) que.add(rid);
+        else if (cur === act) sel.add(rid);
+      }
+      // Pass 2: mark remaining inactive rules as conflict if opposed by any active device or selected manual override
+      for (const r of combined) {
+        const rid = r.rule_id;
+        if (sel.has(rid) || rej.has(rid) || que.has(rid)) continue;
+        const act = normAction(r.action);
+        const hasConf =
+          activePairs.some(([od, oa]) => !(od === r.target_device && oa === act) && Boolean(conflictType(r.target_device, act, od, oa))) ||
+          Object.values(this.manual_rules || {}).some((mr) => sel.has(mr.rule_id) && mr.rule_id !== rid && Boolean(conflictType(r.target_device, act, mr.target_device, normAction(mr.action))));
+        if (hasConf) rej.add(rid);
+      }
+      return exportRuleConflictGraph(combined, baseWeights, sel, rej, que);
+    }
+
     buildManualGraph(states, extraRules, selectedIds, rejectedIds, queuedIds, ruleWeights, waitingQueue) {
+      if (this.scenario_rules && this.scenario_rules.length > 0) {
+        return this.buildScenarioManualGraph(states, extraRules, rejectedIds, queuedIds, ruleWeights, waitingQueue);
+      }
       const DEVICE_ZH = {
         AC: "冷氣 AC",
         Ventilation: "換氣 Ventilation",
@@ -1448,6 +1518,21 @@
         const freedW = curState === "ON" ? devPower : 0.0;
         this.device_states[dev].state = tgt;
         this.device_states[dev].last_switch_ts = this.timestamp;
+        if (this.scenario_rules && this.scenario_rules.length > 0) {
+          this.manual_rules[dev] = {
+            rule_id: `R_MAN_${dev.toUpperCase()}`,
+            target_device: dev,
+            action: tgt,
+            power_w: devPower,
+            base_priority: 0.95,
+            base_weight: 12.0,
+            is_boolean_sensor: true,
+            is_safety_critical: false,
+            description: `手動控制：切換 ${devLabel} → ${tgt}（釋放 ${Math.round(freedW).toLocaleString("en-US")} W）`,
+          };
+        } else {
+          delete this.manual_rules[dev];
+        }
         if (curState !== tgt) {
           this.dispatched_http_count += 1;
           this.logCommands([{ target_device: dev, action: tgt }]);
@@ -1507,9 +1592,17 @@
         }
       }
 
+      const conflictingSafety = [];
+      for (const sr of this.scenario_rules || []) {
+        if (sr.is_safety_critical && conflictType(dev, tgt, sr.target_device, normAction(sr.action))) {
+          conflictingSafety.push(sr);
+        }
+      }
+
       if (this.mode === "fcfs") {
         this.device_states[dev].state = tgt;
         this.device_states[dev].last_switch_ts = this.timestamp;
+        if (this.scenario_rules && this.scenario_rules.length > 0) this.manual_rules[dev] = manualRule;
         this.dispatched_http_count += 1;
         this.logCommands([{ target_device: dev, action: tgt }]);
         const activePwr = this.activePowerFromStates(this.device_states);
@@ -1530,7 +1623,7 @@
           actual_dispatched_commands: [{ target_device: dev, action: tgt }],
           raw_command_count: 1,
           state_switches: 1,
-          conflict_count: conflictingActive.length,
+          conflict_count: conflictingActive.length + conflictingSafety.length,
           overload: isOver,
           waiting_queue: [],
           graph_nodes: gNodes,
@@ -1538,7 +1631,10 @@
           solver_used: "fcfs_manual",
           fcfs_trace: [],
         };
-        if (conflictingActive.length > 0) {
+        if (conflictingSafety.length > 0) {
+          const snames = conflictingSafety.map((sr) => sr.rule_id).join("、");
+          this.manual_feedback = { level: "conflict", message: `[FCFS 無協調] 已強制執行 ${devLabel} ${tgt}，違反安全規則 ${snames}！` };
+        } else if (conflictingActive.length > 0) {
           const names = conflictingActive.map(([d, a]) => `${DEVICE_ZH[d] || d} ${a}`).join("、");
           this.manual_feedback = { level: "conflict", message: `[FCFS 無協調] 已強制執行 ${devLabel} ${tgt}，與運行中的 ${names} 發生語意衝突！` };
         } else if (isOver) {
@@ -1546,6 +1642,39 @@
         } else {
           this.manual_feedback = { level: "ok", message: `[FCFS] 已手動切換 ${devLabel} → ${tgt}（目前總功率 ${Math.round(activePwr).toLocaleString("en-US")} W）。` };
         }
+        return this.snapshot();
+      }
+
+      if (conflictingSafety.length > 0) {
+        const snames = conflictingSafety.map((sr) => sr.rule_id).join("、");
+        manualRule.description = `手動請求：${devLabel} ${tgt}（違反劇本安全規則 ${snames}，已攔截）`;
+        const activePwr = this.activePowerFromStates(this.device_states);
+        const qViews = this.mode === "proposed" ? this.engine.queue.getViews(this.timestamp, this.engine.cfg) : [];
+        const { gNodes, gEdges } = this.buildManualGraph(
+          this.device_states, [manualRule], [], [ruleId], [], { [ruleId]: 0.6 }, qViews
+        );
+        this.last_result = {
+          decision_latency_ms: 0.08,
+          total_allocated_power_w: round(activePwr, 1),
+          selected_rules: gNodes.filter((n) => n.status === "selected").map((n) => n.rule_id),
+          rejected_by_conflict: [ruleId],
+          queued_by_resource: qViews.map((q) => q.rule.rule_id),
+          dispatch_commands: [],
+          selected_total_weight: this.last_result ? this.last_result.selected_total_weight : 0.0,
+          rule_weights: Object.assign({}, (this.last_result && this.last_result.rule_weights) || {}, { [ruleId]: 0.6 }),
+          updated_device_states: deepClone(this.device_states),
+          actual_dispatched_commands: [],
+          raw_command_count: 1,
+          state_switches: 0,
+          conflict_count: 0,
+          overload: activePwr > this.power_budget_w + 1e-6,
+          waiting_queue: qViews,
+          graph_nodes: gNodes,
+          graph_edges: gEdges,
+          solver_used: "safety_rule_guard",
+          fcfs_trace: [],
+        };
+        this.manual_feedback = { level: "conflict", message: `安全規則攔截：目前劇本存在安全保護規則 ${snames}，禁止手動執行 ${devLabel} ${tgt}。` };
         return this.snapshot();
       }
 
@@ -1582,6 +1711,10 @@
         return this.snapshot();
       }
 
+      const alreadyQueuedSameAction = this.engine.queue
+        .getViews(this.timestamp, this.engine.cfg)
+        .some((qv) => qv.rule.target_device === dev && normAction(qv.rule.action) === tgt);
+
       const origCool = this.engine.cfg.cooldown_seconds;
       let res;
       try {
@@ -1597,6 +1730,8 @@
       }
       this.device_states = res.updated_device_states;
       if (res.selected_rules.includes(ruleId)) {
+        if (this.scenario_rules && this.scenario_rules.length > 0) this.manual_rules[dev] = manualRule;
+        else delete this.manual_rules[dev];
         if (res.actual_dispatched_commands.length > 0) {
           this.dispatched_http_count += res.actual_dispatched_commands.length;
           this.logCommands(res.actual_dispatched_commands);
@@ -1612,7 +1747,14 @@
           message: `已核准手動開啟 ${devLabel} → ${tgt}（總功率 ${Math.round(res.total_allocated_power_w).toLocaleString("en-US")} W / ${Math.round(this.power_budget_w).toLocaleString("en-US")} W）。`,
         };
       } else {
-        manualRule.description = `手動請求：${devLabel} ${tgt} (${Math.round(devPower).toLocaleString("en-US")} W，超過上限 ${Math.round(this.power_budget_w).toLocaleString("en-US")} W，排入佇列)`;
+        if (alreadyQueuedSameAction && this.mode === "proposed") {
+          this.engine.queue.remove([ruleId]);
+          res.waiting_queue = this.engine.queue.getViews(this.timestamp, this.engine.cfg);
+          res.queued_by_resource = res.waiting_queue.map((q) => q.rule.rule_id);
+          manualRule.description = `手動請求：${devLabel} ${tgt} (${Math.round(devPower).toLocaleString("en-US")} W，已於佇列等待中)`;
+        } else {
+          manualRule.description = `手動請求：${devLabel} ${tgt} (${Math.round(devPower).toLocaleString("en-US")} W，超過上限 ${Math.round(this.power_budget_w).toLocaleString("en-US")} W，排入佇列)`;
+        }
         const qIds = Array.from(new Set([...res.queued_by_resource, ruleId]));
         const { gNodes, gEdges } = this.buildManualGraph(
           this.device_states, [manualRule], [], [], qIds, res.rule_weights, res.waiting_queue
@@ -1623,7 +1765,7 @@
         const proj = Math.round(res.total_allocated_power_w + devPower);
         this.manual_feedback = {
           level: "queued",
-          message: `供電上限保護：${devLabel} (${Math.round(devPower).toLocaleString("en-US")} W) 加入後將達 ${proj.toLocaleString("en-US")} W > ${Math.round(this.power_budget_w).toLocaleString("en-US")} W，已保留現行裝置並將請求排入 Waiting Queue。`,
+          message: `供電上限保護：${devLabel} (${Math.round(devPower).toLocaleString("en-US")} W) 加入後將達 ${proj.toLocaleString("en-US")} W > ${Math.round(this.power_budget_w).toLocaleString("en-US")} W，已保留現行裝置並維持於 Waiting Queue。`,
         };
       }
       return this.snapshot();

@@ -274,6 +274,9 @@ class DemoSession:
         self.thrashing_comparison: Optional[dict[str, Any]] = None
         self.manual_override: bool = False
         self.manual_feedback: Optional[dict[str, str]] = None
+        self.scenario_rules: list[Rule] = []
+        self.scenario_external_wait: Optional[dict[str, float]] = None
+        self.manual_rules: dict[str, Rule] = {}
 
     def reset(self, keep_settings: bool = True) -> dict[str, Any]:
         self.engine.reset()
@@ -288,6 +291,9 @@ class DemoSession:
         self.thrashing_comparison = None
         self.manual_override = False
         self.manual_feedback = None
+        self.scenario_rules = []
+        self.scenario_external_wait = None
+        self.manual_rules = {}
         if not keep_settings:
             self.mode = "proposed"
             self.power_budget_w = 3000.0
@@ -377,6 +383,9 @@ class DemoSession:
         self.thrashing_comparison = None
         self.manual_override = False
         self.manual_feedback = None
+        self.scenario_rules = []
+        self.scenario_external_wait = None
+        self.manual_rules = {}
         external_wait: Optional[dict[str, float]] = None
 
         if scenario_id in ("1", "scenario1", "a", "conflict"):
@@ -433,6 +442,11 @@ class DemoSession:
             result, updated_states = step_outs[display_key]
             self.device_states = updated_states
             self.last_result = result
+            _, s5_steps, _ = scenario_5_thrashing_cooldown_trace(
+                timestamp=self.timestamp, power_budget_w=budget_val
+            )
+            self.scenario_rules = list(s5_steps[-1]["rules"]) if s5_steps else []
+            self.scenario_external_wait = None
             self.raw_http_count = len(thrash_payload["timeline"])
             self.dispatched_http_count = thrash_payload["summary_switches"].get(display_key, 0)
             self.method_comparison = [
@@ -498,6 +512,8 @@ class DemoSession:
         )
         self.device_states = result.updated_device_states
         self.last_result = result
+        self.scenario_rules = list(rules)
+        self.scenario_external_wait = dict(external_wait) if external_wait else None
         self.method_comparison = _build_method_comparison(
             states, rules, budget, self.timestamp, external_wait_minutes=external_wait
         )
@@ -576,6 +592,73 @@ class DemoSession:
             self._dispatch_to_om2m(result.actual_dispatched_commands)
         return self.snapshot()
 
+    def _build_scenario_manual_graph(
+        self,
+        states: dict[str, DeviceState],
+        extra_rules: list[Rule],
+        explicit_conflicts: set[str],
+        explicit_queued: set[str],
+        rule_weights: dict[str, float],
+        waiting_queue: list[Any],
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """Keep all active scenario rules + manual overrides visible on the conflict graph."""
+        base_weights = dict(self.last_result.rule_weights) if self.last_result else {}
+        base_weights.update(rule_weights)
+        q_map = {qv.rule.rule_id: float(qv.current_weight) for qv in waiting_queue}
+        for q_id, q_w in q_map.items():
+            base_weights[q_id] = q_w
+
+        combined: list[Rule] = []
+        seen: set[str] = set()
+        for r in list(self.scenario_rules) + list(self.manual_rules.values()) + list(extra_rules):
+            if r.rule_id not in seen:
+                combined.append(r)
+                seen.add(r.rule_id)
+        for qv in waiting_queue:
+            if qv.rule.rule_id not in seen:
+                combined.append(qv.rule)
+                seen.add(qv.rule.rule_id)
+
+        active_pairs = [
+            (d, st.normalized_state())
+            for d, st in states.items()
+            if st.normalized_state() in ("ON", "OPEN")
+        ]
+
+        sel: set[str] = set()
+        rej: set[str] = set()
+        que: set[str] = set()
+        # Pass 1: classify explicitly conflicted, queued, and currently active rules
+        for r in combined:
+            rid = r.rule_id
+            act = r.normalized_action()
+            cur = states[r.target_device].normalized_state() if r.target_device in states else ("CLOSE" if r.target_device == "Window" else "OFF")
+            if rid in explicit_conflicts:
+                rej.add(rid)
+            elif rid in explicit_queued or rid in q_map:
+                que.add(rid)
+            elif cur == act:
+                sel.add(rid)
+        # Pass 2: mark remaining inactive rules as conflict if opposed by any active device or selected manual override
+        for r in combined:
+            rid = r.rule_id
+            if rid in sel or rid in rej or rid in que:
+                continue
+            act = r.normalized_action()
+            has_conf = any(
+                conflict_type((r.target_device, act), (od, oa), DEFAULT_SEMANTIC_CONFLICTS) is not None
+                for od, oa in active_pairs
+                if not (od == r.target_device and oa == act)
+            ) or any(
+                conflict_type((r.target_device, act), (mr.target_device, mr.normalized_action()), DEFAULT_SEMANTIC_CONFLICTS) is not None
+                for mr in self.manual_rules.values()
+                if mr.rule_id in sel and mr.rule_id != rid
+            )
+            if has_conf:
+                rej.add(rid)
+
+        return export_rule_conflict_graph(combined, base_weights, sel, rej, que)
+
     def _build_manual_graph(
         self,
         states: dict[str, DeviceState],
@@ -587,6 +670,15 @@ class DemoSession:
         waiting_queue: list[Any],
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         """Build a rule-level conflict graph showing active devices, manual request, and queue."""
+        if self.scenario_rules:
+            return self._build_scenario_manual_graph(
+                states,
+                extra_rules,
+                rejected_ids,
+                queued_ids,
+                rule_weights,
+                waiting_queue,
+            )
         graph_rules: list[Rule] = []
         weights: dict[str, float] = dict(rule_weights)
         sel: set[str] = set(selected_ids)
@@ -673,6 +765,20 @@ class DemoSession:
             freed_w = dev_power if cur_state == "ON" else 0.0
             self.device_states[dev].state = tgt
             self.device_states[dev].last_switch_ts = self.timestamp
+            if self.scenario_rules:
+                self.manual_rules[dev] = Rule(
+                    rule_id=f"R_MAN_{dev.upper()}",
+                    target_device=dev,
+                    action=tgt,
+                    power_w=dev_power,
+                    base_priority=0.95,
+                    base_weight=12.0,
+                    is_boolean_sensor=True,
+                    is_safety_critical=False,
+                    description=f"手動控制：切換 {dev_label} → {tgt}（釋放 {int(round(freed_w)):,} W）",
+                )
+            else:
+                self.manual_rules.pop(dev, None)
             if cur_state != tgt:
                 self.dispatched_http_count += 1
                 self._dispatch_to_om2m([DispatchCommand(target_device=dev, action=tgt)])
@@ -743,14 +849,24 @@ class DemoSession:
                 if conflict_type((dev, tgt), (other_dev, o_act), DEFAULT_SEMANTIC_CONFLICTS) is not None:
                     conflicting_active.append((other_dev, o_act))
 
+        # Check conflicts against active scenario safety-critical rules (e.g. R3, R_SAFE)
+        conflicting_safety: list[Rule] = []
+        if self.scenario_rules:
+            for sr in self.scenario_rules:
+                if sr.is_safety_critical:
+                    if conflict_type((dev, tgt), (sr.target_device, sr.normalized_action()), DEFAULT_SEMANTIC_CONFLICTS) is not None:
+                        conflicting_safety.append(sr)
+
         if self.mode == "fcfs":
             self.device_states[dev].state = tgt
             self.device_states[dev].last_switch_ts = self.timestamp
+            if self.scenario_rules:
+                self.manual_rules[dev] = manual_rule
             self.dispatched_http_count += 1
             self._dispatch_to_om2m([DispatchCommand(target_device=dev, action=tgt)])
             active_pwr = self._active_power_from_states(self.device_states)
             is_over = active_pwr > self.power_budget_w + 1e-6
-            c_cnt = len(conflicting_active)
+            c_cnt = len(conflicting_active) + len(conflicting_safety)
             g_nodes, g_edges = self._build_manual_graph(
                 self.device_states,
                 [manual_rule],
@@ -780,7 +896,13 @@ class DemoSession:
                 graph_edges=g_edges,
                 solver_used="fcfs_manual",
             )
-            if c_cnt > 0:
+            if conflicting_safety:
+                snames = "、".join(sr.rule_id for sr in conflicting_safety)
+                self.manual_feedback = {
+                    "level": "conflict",
+                    "message": f"[FCFS 無協調] 已強制執行 {dev_label} {tgt}，違反安全規則 {snames}！",
+                }
+            elif conflicting_active:
                 names = "、".join(f"{DEVICE_ZH_LABELS.get(d, d)} {a}" for d, a in conflicting_active)
                 self.manual_feedback = {
                     "level": "conflict",
@@ -799,6 +921,50 @@ class DemoSession:
             return self.snapshot()
 
         # Coordinated modes (Proposed / Static ILP / Greedy / Static Priority)
+        if conflicting_safety:
+            snames = "、".join(sr.rule_id for sr in conflicting_safety)
+            manual_rule.description = f"手動請求：{dev_label} {tgt}（違反劇本安全規則 {snames}，已攔截）"
+            active_pwr = self._active_power_from_states(self.device_states)
+            q_views = (
+                self.engine.queue_manager.get_views(self.timestamp, self.engine.config)
+                if self.mode == "proposed"
+                else []
+            )
+            g_nodes, g_edges = self._build_manual_graph(
+                self.device_states,
+                [manual_rule],
+                set(),
+                {rule_id},
+                set(),
+                {rule_id: 0.60},
+                q_views,
+            )
+            self.last_result = CoordinationDetailResult(
+                decision_latency_ms=0.08,
+                total_allocated_power_w=round(active_pwr, 1),
+                selected_rules=[n["rule_id"] for n in g_nodes if n["status"] == "selected"],
+                rejected_by_conflict=[rule_id],
+                queued_by_resource=[qv.rule.rule_id for qv in q_views],
+                dispatch_commands=[],
+                selected_total_weight=self.last_result.selected_total_weight if self.last_result else 0.0,
+                rule_weights={**(self.last_result.rule_weights if self.last_result else {}), rule_id: 0.60},
+                updated_device_states=self.device_states,
+                actual_dispatched_commands=[],
+                raw_command_count=1,
+                state_switches=0,
+                conflict_count=0,
+                overload=active_pwr > self.power_budget_w + 1e-6,
+                waiting_queue=q_views,
+                graph_nodes=g_nodes,
+                graph_edges=g_edges,
+                solver_used="safety_rule_guard",
+            )
+            self.manual_feedback = {
+                "level": "conflict",
+                "message": f"安全規則攔截：目前劇本存在安全保護規則 {snames}，禁止手動執行 {dev_label} {tgt}。",
+            }
+            return self.snapshot()
+
         if conflicting_active:
             names = "、".join(f"{DEVICE_ZH_LABELS.get(d, d)} {a}" for d, a in conflicting_active)
             manual_rule.description = f"手動請求：{dev_label} {tgt}（與運行中的 {names} 語意衝突，已攔截）"
@@ -844,6 +1010,10 @@ class DemoSession:
             return self.snapshot()
 
         # No semantic conflict -> run shared CoordinationEngine (manual bypasses cooldown lock)
+        already_queued_same_action = any(
+            qv.rule.target_device == dev and qv.rule.normalized_action() == tgt
+            for qv in self.engine.queue_manager.get_views(self.timestamp, self.engine.config)
+        )
         orig_cool = self.engine.config.cooldown_seconds
         try:
             self.engine.config.cooldown_seconds = 0
@@ -863,6 +1033,10 @@ class DemoSession:
 
         self.device_states = result.updated_device_states
         if rule_id in result.selected_rules:
+            if self.scenario_rules:
+                self.manual_rules[dev] = manual_rule
+            else:
+                self.manual_rules.pop(dev, None)
             if result.actual_dispatched_commands:
                 self.dispatched_http_count += len(result.actual_dispatched_commands)
                 self._dispatch_to_om2m(result.actual_dispatched_commands)
@@ -883,9 +1057,20 @@ class DemoSession:
                 "message": f"已核准手動開啟 {dev_label} → {tgt}（總功率 {int(round(result.total_allocated_power_w)):,} W / {int(round(self.power_budget_w)):,} W）。",
             }
         else:
-            manual_rule.description = (
-                f"手動請求：{dev_label} {tgt} ({int(round(dev_power)):,} W，超過上限 {int(round(self.power_budget_w)):,} W，排入佇列)"
-            )
+            # Avoid duplicating a device-action already queued by the active scenario
+            if already_queued_same_action and self.mode == "proposed":
+                self.engine.queue_manager.remove([rule_id])
+                result.waiting_queue = self.engine.queue_manager.get_views(
+                    self.timestamp, self.engine.config
+                )
+                result.queued_by_resource = [qv.rule.rule_id for qv in result.waiting_queue]
+                manual_rule.description = (
+                    f"手動請求：{dev_label} {tgt} ({int(round(dev_power)):,} W，已於佇列等待中)"
+                )
+            else:
+                manual_rule.description = (
+                    f"手動請求：{dev_label} {tgt} ({int(round(dev_power)):,} W，超過上限 {int(round(self.power_budget_w)):,} W，排入佇列)"
+                )
             q_set = set(result.queued_by_resource) | {rule_id}
             g_nodes, g_edges = self._build_manual_graph(
                 self.device_states,
@@ -902,7 +1087,7 @@ class DemoSession:
             projected = int(round(result.total_allocated_power_w + dev_power))
             self.manual_feedback = {
                 "level": "queued",
-                "message": f"供電上限保護：{dev_label} ({int(round(dev_power)):,} W) 加入後將達 {projected:,} W > {int(round(self.power_budget_w)):,} W，已保留現行裝置並將請求排入 Waiting Queue。",
+                "message": f"供電上限保護：{dev_label} ({int(round(dev_power)):,} W) 加入後將達 {projected:,} W > {int(round(self.power_budget_w)):,} W，已保留現行裝置並維持於 Waiting Queue。",
             }
         return self.snapshot()
 
