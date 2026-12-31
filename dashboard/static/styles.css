@@ -1151,3 +1151,101 @@ body.presentation-focus .manual-controls {
   gap: 8px;
   flex-wrap: wrap;
 }
+
+/* ==================== Conflict Graph Rule Reference Legend ==================== */
+.graph-rule-legend {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.graph-rule-title {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  margin-bottom: 6px;
+}
+
+.graph-rule-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.graph-rule-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: var(--surface-alt);
+  border: 1px solid transparent;
+  font-size: 0.8rem;
+  transition: background 140ms ease, border-color 140ms ease;
+  flex-wrap: wrap;
+}
+
+.graph-rule-item:hover {
+  background: #eff6ff;
+  border-color: #93c5fd;
+}
+
+.rule-id-chip {
+  font-family: var(--mono);
+  font-size: 0.73rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.rule-id-chip.selected {
+  background: var(--danger-bg);
+  color: #b91c1c;
+  border: 1px solid #fca5a5;
+}
+
+.rule-id-chip.conflict {
+  background: #f1f5f9;
+  color: #475569;
+  border: 1px solid #cbd5e1;
+}
+
+.rule-id-chip.queued {
+  background: var(--amber-bg);
+  color: #b45309;
+  border: 1px solid #fcd34d;
+}
+
+.rule-id-chip.excluded {
+  background: #f8fafc;
+  color: #64748b;
+  border: 1px solid var(--border);
+}
+
+.rule-safety-tag {
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: #7f1d1d;
+  color: #fff;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.rule-desc-text {
+  color: var(--text);
+  flex: 1;
+  min-width: 150px;
+  line-height: 1.35;
+}
+
+.rule-meta-text {
+  font-family: var(--mono);
+  font-size: 0.73rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+  margin-left: auto;
+}

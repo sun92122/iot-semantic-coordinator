@@ -171,6 +171,16 @@
           },
         },
         {
+          selector: "node.highlighted",
+          style: {
+            width: 90,
+            height: 90,
+            "border-width": 4.5,
+            "border-color": "#1d4ed8",
+            "z-index": 20,
+          },
+        },
+        {
           selector: "edge[ctype = 'direct']",
           style: {
             width: 3,
@@ -208,16 +218,92 @@
     });
   }
 
+  function renderGraphRuleLegend(nodes) {
+    const legend = $("graph-rule-legend");
+    if (!legend) return;
+    if (!nodes || nodes.length === 0) {
+      legend.innerHTML = "";
+      legend.classList.add("hidden");
+      return;
+    }
+
+    const statusMeta = {
+      selected: { label: "選中", cls: "selected" },
+      conflict: { label: "衝突", cls: "conflict" },
+      queued: { label: "佇列", cls: "queued" },
+      excluded: { label: "排除", cls: "excluded" },
+    };
+
+    legend.innerHTML = "";
+    const title = document.createElement("div");
+    title.className = "graph-rule-title";
+    title.textContent = "規則說明 Rule Reference";
+    legend.appendChild(title);
+
+    const list = document.createElement("div");
+    list.className = "graph-rule-list";
+
+    nodes.forEach((n) => {
+      const meta = statusMeta[n.status] || statusMeta.excluded;
+      const row = document.createElement("div");
+      row.className = "graph-rule-item";
+
+      const badge = document.createElement("span");
+      badge.className = `rule-id-chip ${meta.cls}`;
+      badge.textContent = `${n.rule_id} · ${meta.label}`;
+      row.appendChild(badge);
+
+      if (n.is_safety_critical) {
+        const safe = document.createElement("span");
+        safe.className = "rule-safety-tag";
+        safe.textContent = "安全";
+        row.appendChild(safe);
+      }
+
+      const desc = document.createElement("span");
+      desc.className = "rule-desc-text";
+      desc.textContent = n.description || `${DEVICE_LABELS[n.device] || n.device} ${n.action}`;
+      row.appendChild(desc);
+
+      const right = document.createElement("span");
+      right.className = "rule-meta-text";
+      const wStr = Number(n.weight || 0).toFixed(2);
+      const pStr = `${Math.round(n.power_w || 0).toLocaleString("en-US")} W`;
+      right.textContent = `W=${wStr} · ${pStr}`;
+      row.appendChild(right);
+
+      row.addEventListener("mouseenter", () => {
+        if (!cy) return;
+        const target = cy.getElementById(n.id);
+        if (target && target.length) target.addClass("highlighted");
+      });
+      row.addEventListener("mouseleave", () => {
+        if (!cy) return;
+        const target = cy.getElementById(n.id);
+        if (target && target.length) target.removeClass("highlighted");
+      });
+
+      list.appendChild(row);
+    });
+
+    legend.appendChild(list);
+    legend.classList.remove("hidden");
+  }
+
   function renderGraph(nodes, edges, scenarioId) {
     const emptyEl = $("cy-empty");
     if (!nodes || nodes.length === 0) {
       emptyEl.classList.remove("hidden");
       if (cy) cy.elements().remove();
+      renderGraphRuleLegend([]);
       return;
     }
     emptyEl.classList.add("hidden");
     initCytoscape();
-    if (!cy) return;
+    if (!cy) {
+      renderGraphRuleLegend(nodes);
+      return;
+    }
 
     const presets = {
       "1": {
@@ -276,6 +362,7 @@
     } else {
       cy.layout({ name: "circle", fit: true, padding: 28 }).run();
     }
+    renderGraphRuleLegend(nodes);
   }
 
   function renderAppliances(devices, flickerAC) {

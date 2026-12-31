@@ -329,6 +329,10 @@ console.log(JSON.stringify(out));
         assert j["conflict_count"] == p["conflict_count"]
         assert j["dispatched_http_count"] == p["dispatched_http_count"]
         assert len(j["method_comparison"]) == len(p["method_comparison"])
+        j_desc = {n["rule_id"]: n.get("description", "") for n in j["graph_nodes"]}
+        p_desc = {n["rule_id"]: n.get("description", "") for n in p["graph_nodes"]}
+        assert j_desc == p_desc
+        assert all(bool(v) for v in j_desc.values()), f"Empty rule description in {j_desc}"
 
     # Check Act 4A aging + AC release parity
     py_sc("2", "proposed", 3000)

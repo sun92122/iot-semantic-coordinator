@@ -205,6 +205,7 @@ def export_rule_conflict_graph(
                 "is_safety_critical": r.is_safety_critical,
                 "status": status,
                 "node_group": f"{r.target_device}:{act}",
+                "description": r.description,
             }
         )
 

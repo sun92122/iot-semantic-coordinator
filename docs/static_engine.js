@@ -268,6 +268,7 @@
         is_safety_critical: Boolean(r.is_safety_critical),
         status,
         node_group: `${r.target_device}:${act}`,
+        description: r.description || "",
       };
     });
     const gEdges = [];
@@ -993,11 +994,11 @@
   function scenario1(timestamp, temperatureC, humidityPct, powerBudgetW) {
     const states = makeClassroomDeviceStates(["AC"], timestamp);
     const rules = [
-      { rule_id: "R1", target_device: "AC", action: "ON", power_w: 1500.0, base_priority: 0.65, base_weight: 5.0, sensor_value: temperatureC, threshold: 30.0, max_deviation: 10.0, reference_urgency: 0.2, weight_scale: 10.0, is_safety_critical: false, condition_active: temperatureC >= 30.0 },
-      { rule_id: "R2", target_device: "AC", action: "OFF", power_w: 1500.0, base_priority: 0.55, base_weight: 4.0, is_boolean_sensor: true, sensor_value: 0.0, threshold: 1.0, max_deviation: 1.0, is_safety_critical: false },
-      { rule_id: "R3", target_device: "AC", action: "OFF", power_w: 1500.0, base_priority: 1.0, base_weight: 8.0, sensor_value: 3200.0, threshold: powerBudgetW, max_deviation: 1000.0, reference_urgency: 0.2, weight_scale: 10.0, is_safety_critical: true },
-      { rule_id: "R4", target_device: "AC", action: "ON", power_w: 1500.0, base_priority: 0.7, base_weight: 7.0, sensor_value: humidityPct, threshold: 70.0, max_deviation: 30.0, reference_urgency: 0.5, weight_scale: 10.0, is_safety_critical: false },
-      { rule_id: "R5", target_device: "Lamp", action: "ON", power_w: 300.0, base_priority: 0.6, base_weight: 3.0, is_boolean_sensor: true, sensor_value: 1.0, threshold: 0.5, max_deviation: 1.0, is_safety_critical: false },
+      { rule_id: "R1", target_device: "AC", action: "ON", power_w: 1500.0, base_priority: 0.65, base_weight: 5.0, sensor_value: temperatureC, threshold: 30.0, max_deviation: 10.0, reference_urgency: 0.2, weight_scale: 10.0, is_safety_critical: false, condition_active: temperatureC >= 30.0, description: `溫度偏高 (${Number(temperatureC).toFixed(1)}°C > 30°C) → 開啟冷氣` },
+      { rule_id: "R2", target_device: "AC", action: "OFF", power_w: 1500.0, base_priority: 0.55, base_weight: 4.0, is_boolean_sensor: true, sensor_value: 0.0, threshold: 1.0, max_deviation: 1.0, is_safety_critical: false, description: "PIR 偵測教室無人 → 關閉冷氣節能" },
+      { rule_id: "R3", target_device: "AC", action: "OFF", power_w: 1500.0, base_priority: 1.0, base_weight: 8.0, sensor_value: 3200.0, threshold: powerBudgetW, max_deviation: 1000.0, reference_urgency: 0.2, weight_scale: 10.0, is_safety_critical: true, description: `用電超過上限 (${Math.round(powerBudgetW)} W) → 安全強制關閉冷氣` },
+      { rule_id: "R4", target_device: "AC", action: "ON", power_w: 1500.0, base_priority: 0.7, base_weight: 7.0, sensor_value: humidityPct, threshold: 70.0, max_deviation: 30.0, reference_urgency: 0.5, weight_scale: 10.0, is_safety_critical: false, description: `濕度過高 (${Math.round(humidityPct)}% > 70%) → 開啟冷氣除濕` },
+      { rule_id: "R5", target_device: "Lamp", action: "ON", power_w: 300.0, base_priority: 0.6, base_weight: 3.0, is_boolean_sensor: true, sensor_value: 1.0, threshold: 0.5, max_deviation: 1.0, is_safety_critical: false, description: "教室照度不足 → 開啟照明" },
     ];
     return { states, rules, budget: Number(powerBudgetW), externalWait: null };
   }
@@ -1006,11 +1007,11 @@
     const states = makeClassroomDeviceStates([], timestamp);
     const r1Active = temperatureC >= 26.0;
     let rules = [
-      { rule_id: "R1", target_device: "AC", action: "ON", power_w: 1500.0, base_priority: 0.8, base_weight: 9.0, sensor_value: Math.max(26.0, temperatureC), threshold: 26.0, max_deviation: 10.0, reference_urgency: 0.7, weight_scale: 10.0, is_safety_critical: false, condition_active: r1Active },
-      { rule_id: "R2", target_device: "Ventilation", action: "ON", power_w: 500.0, base_priority: 0.85, base_weight: 8.0, sensor_value: 1100.0, threshold: 800.0, max_deviation: 600.0, reference_urgency: 0.5, weight_scale: 10.0, is_safety_critical: false },
-      { rule_id: "R3", target_device: "Dehumidifier", action: "ON", power_w: 800.0, base_priority: 0.65, base_weight: 6.0, sensor_value: 78.0, threshold: 65.0, max_deviation: 26.0, reference_urgency: 0.5, weight_scale: 10.0, is_safety_critical: false },
-      { rule_id: "R4", target_device: "Lamp", action: "ON", power_w: 300.0, base_priority: 0.6, base_weight: 7.0, is_boolean_sensor: true, sensor_value: 1.0, threshold: 0.5, max_deviation: 1.0, is_safety_critical: false },
-      { rule_id: "R5", target_device: "WaterHeater", action: "ON", power_w: 1200.0, base_priority: 0.35, base_weight: 3.0, sensor_value: 48.0, threshold: 55.0, max_deviation: 20.0, reference_urgency: 0.35, weight_scale: 10.0, is_safety_critical: false },
+      { rule_id: "R1", target_device: "AC", action: "ON", power_w: 1500.0, base_priority: 0.8, base_weight: 9.0, sensor_value: Math.max(26.0, temperatureC), threshold: 26.0, max_deviation: 10.0, reference_urgency: 0.7, weight_scale: 10.0, is_safety_critical: false, condition_active: r1Active, description: `室內高溫 (${Number(temperatureC).toFixed(1)}°C) → 開啟冷氣 (1,500 W)` },
+      { rule_id: "R2", target_device: "Ventilation", action: "ON", power_w: 500.0, base_priority: 0.85, base_weight: 8.0, sensor_value: 1100.0, threshold: 800.0, max_deviation: 600.0, reference_urgency: 0.5, weight_scale: 10.0, is_safety_critical: false, description: "CO₂ 濃度偏高 (1,100 ppm) → 開啟換氣扇 (500 W)" },
+      { rule_id: "R3", target_device: "Dehumidifier", action: "ON", power_w: 800.0, base_priority: 0.65, base_weight: 6.0, sensor_value: 78.0, threshold: 65.0, max_deviation: 26.0, reference_urgency: 0.5, weight_scale: 10.0, is_safety_critical: false, description: "相對濕度過高 (78%) → 開啟除濕機 (800 W)" },
+      { rule_id: "R4", target_device: "Lamp", action: "ON", power_w: 300.0, base_priority: 0.6, base_weight: 7.0, is_boolean_sensor: true, sensor_value: 1.0, threshold: 0.5, max_deviation: 1.0, is_safety_critical: false, description: "上課有人且照度不足 → 開啟照明 (300 W)" },
+      { rule_id: "R5", target_device: "WaterHeater", action: "ON", power_w: 1200.0, base_priority: 0.35, base_weight: 3.0, sensor_value: 48.0, threshold: 55.0, max_deviation: 20.0, reference_urgency: 0.35, weight_scale: 10.0, is_safety_critical: false, description: "飲水/熱水溫度偏低 (48°C) → 開啟熱水器 (1,200 W)" },
     ];
     if (!r1Active) rules = rules.filter((r) => r.rule_id !== "R1");
     return { states, rules, budget: Number(powerBudgetW), externalWait: null };
@@ -1022,11 +1023,11 @@
     states.Heater = { state: "OFF", power_w: DEFAULT_DEVICE_POWERS.Heater, last_switch_ts: lastTs };
     states.Window = { state: "CLOSE", power_w: DEFAULT_DEVICE_POWERS.Window, last_switch_ts: lastTs };
     const rules = [
-      { rule_id: "R1", target_device: "AC", action: "ON", power_w: 1500.0, base_priority: 0.75, base_weight: 8.0, sensor_value: temperatureC, threshold: 26.0, max_deviation: 10.0, reference_urgency: 0.8, weight_scale: 10.0, is_safety_critical: false, condition_active: temperatureC >= 26.0 },
-      { rule_id: "R2", target_device: "AC", action: "ON", power_w: 1500.0, base_priority: 0.68, base_weight: 7.0, sensor_value: 85.0, threshold: 70.0, max_deviation: 30.0, reference_urgency: 0.5, weight_scale: 10.0, is_safety_critical: false },
-      { rule_id: "R3", target_device: "Window", action: "OPEN", power_w: 0.0, base_priority: 0.55, base_weight: 5.0, is_boolean_sensor: true, is_safety_critical: false },
-      { rule_id: "R4", target_device: "Heater", action: "ON", power_w: 1500.0, base_priority: 0.5, base_weight: 4.0, is_boolean_sensor: true, is_safety_critical: false },
-      { rule_id: "R5", target_device: "Lamp", action: "ON", power_w: 300.0, base_priority: 0.6, base_weight: 6.0, is_boolean_sensor: true, is_safety_critical: false },
+      { rule_id: "R1", target_device: "AC", action: "ON", power_w: 1500.0, base_priority: 0.75, base_weight: 8.0, sensor_value: temperatureC, threshold: 26.0, max_deviation: 10.0, reference_urgency: 0.8, weight_scale: 10.0, is_safety_critical: false, condition_active: temperatureC >= 26.0, description: `室內高溫 (${Number(temperatureC).toFixed(1)}°C) → 開啟冷氣 (1,500 W)` },
+      { rule_id: "R2", target_device: "AC", action: "ON", power_w: 1500.0, base_priority: 0.68, base_weight: 7.0, sensor_value: 85.0, threshold: 70.0, max_deviation: 30.0, reference_urgency: 0.5, weight_scale: 10.0, is_safety_critical: false, description: "濕度過高 (85%) → 同樣要求開啟冷氣 (聚合後僅計 1 次 1,500 W)" },
+      { rule_id: "R3", target_device: "Window", action: "OPEN", power_w: 0.0, base_priority: 0.55, base_weight: 5.0, is_boolean_sensor: true, is_safety_critical: false, description: "自然通風排程 → 開窗 (0 W，與冷氣/暖氣語意衝突)" },
+      { rule_id: "R4", target_device: "Heater", action: "ON", power_w: 1500.0, base_priority: 0.5, base_weight: 4.0, is_boolean_sensor: true, is_safety_critical: false, description: "誤觸發情境 → 開啟暖氣 (1,500 W，與冷氣/開窗語意衝突)" },
+      { rule_id: "R5", target_device: "Lamp", action: "ON", power_w: 300.0, base_priority: 0.6, base_weight: 6.0, is_boolean_sensor: true, is_safety_critical: false, description: "教室照度不足 → 開啟照明 (300 W)" },
     ];
     return { states, rules, budget: Number(powerBudgetW), externalWait: null };
   }
@@ -1034,10 +1035,10 @@
   function scenario4(timestamp, waitMinutes, powerBudgetW) {
     const states = makeClassroomDeviceStates(["AC", "Ventilation", "Lamp"], timestamp);
     const rules = [
-      { rule_id: "R_SAFE", target_device: "AC", action: "OFF", power_w: 1500.0, base_priority: 1.0, sensor_value: 3400.0, threshold: powerBudgetW, max_deviation: 1000.0, is_safety_critical: true },
-      { rule_id: "R1_AGED", target_device: "AC", action: "ON", power_w: 1500.0, base_priority: 0.75, sensor_value: 36.0, threshold: 26.0, max_deviation: 10.0, is_safety_critical: false },
-      { rule_id: "R5_AGED", target_device: "WaterHeater", action: "ON", power_w: 1200.0, base_priority: 0.35, sensor_value: 45.0, threshold: 55.0, max_deviation: 20.0, is_safety_critical: false },
-      { rule_id: "R4", target_device: "Lamp", action: "ON", power_w: 300.0, base_priority: 0.6, is_boolean_sensor: true, is_safety_critical: false },
+      { rule_id: "R_SAFE", target_device: "AC", action: "OFF", power_w: 1500.0, base_priority: 1.0, sensor_value: 3400.0, threshold: powerBudgetW, max_deviation: 1000.0, is_safety_critical: true, description: `用電超限 (${Math.round(powerBudgetW)} W) → 安全強制關閉冷氣 (M_safe=+5.0)` },
+      { rule_id: "R1_AGED", target_device: "AC", action: "ON", power_w: 1500.0, base_priority: 0.75, sensor_value: 36.0, threshold: 26.0, max_deviation: 10.0, is_safety_critical: false, description: `高溫冷氣請求（已等待 ${Math.round(waitMinutes)} 分鐘，F≈0.998）` },
+      { rule_id: "R5_AGED", target_device: "WaterHeater", action: "ON", power_w: 1200.0, base_priority: 0.35, sensor_value: 45.0, threshold: 55.0, max_deviation: 20.0, is_safety_critical: false, description: `熱水器請求（已等待 ${Math.round(waitMinutes)} 分鐘，F≈0.998）` },
+      { rule_id: "R4", target_device: "Lamp", action: "ON", power_w: 300.0, base_priority: 0.6, is_boolean_sensor: true, is_safety_critical: false, description: "教室照度不足 → 維持照明 (300 W)" },
     ];
     return { states, rules, budget: Number(powerBudgetW), externalWait: { R1_AGED: waitMinutes, R5_AGED: waitMinutes } };
   }
@@ -1055,12 +1056,12 @@
     const steps = profile.map(([offsetS, tempC, isOverload, note], idx) => {
       const rules = [];
       if (tempC > 26.5) {
-        rules.push({ rule_id: "R_AC_ON", target_device: "AC", action: "ON", power_w: 1500.0, base_priority: 0.72, sensor_value: tempC, threshold: 26.5, max_deviation: 8.0, is_safety_critical: false });
+        rules.push({ rule_id: "R_AC_ON", target_device: "AC", action: "ON", power_w: 1500.0, base_priority: 0.72, sensor_value: tempC, threshold: 26.5, max_deviation: 8.0, is_safety_critical: false, description: `${Number(tempC).toFixed(1)}°C > 26.5°C → 開冷氣` });
       } else {
-        rules.push({ rule_id: "R_AC_OFF", target_device: "AC", action: "OFF", power_w: 1500.0, base_priority: 0.68, sensor_value: tempC, threshold: 26.5, max_deviation: 6.0, is_safety_critical: false });
+        rules.push({ rule_id: "R_AC_OFF", target_device: "AC", action: "OFF", power_w: 1500.0, base_priority: 0.68, sensor_value: tempC, threshold: 26.5, max_deviation: 6.0, is_safety_critical: false, description: `${Number(tempC).toFixed(1)}°C ≤ 26.5°C → 關冷氣` });
       }
       if (isOverload) {
-        rules.push({ rule_id: "R_SAFE", target_device: "AC", action: "OFF", power_w: 1500.0, base_priority: 1.0, sensor_value: 3350.0, threshold: powerBudgetW, max_deviation: 1000.0, is_safety_critical: true });
+        rules.push({ rule_id: "R_SAFE", target_device: "AC", action: "OFF", power_w: 1500.0, base_priority: 1.0, sensor_value: 3350.0, threshold: powerBudgetW, max_deviation: 1000.0, is_safety_critical: true, description: "用電突發超限 3,350 W → 安全破鎖關冷氣" });
       }
       return { step: idx + 1, offset_s: offsetS, timestamp: timestamp + offsetS, temp_c: tempC, overload_event: isOverload, note, rules };
     });
