@@ -3,6 +3,7 @@
 A **Single Source of Truth** Python FastAPI Sidecar, offline 24-hour evaluation simulator, offline-first interactive Web Demo Dashboard, and pure JDK 8 Eclipse OM2M integration module extending Lab 7's `Semantic IPE` with **Knapsack with Conflict Graph Integer Linear Programming (KCG-ILP)**, adaptive dynamic weighting, and starvation-free waiting queues.
 
 - **Live Demo (GitHub Pages Static Mode)**: https://sun92122.github.io/iot-semantic-coordinator/
+- **Demo Benchmark Analysis**: [BENCHMARK_ANALYSIS](BENCHMARK_ANALYSIS.md)
 
 ---
 
