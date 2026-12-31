@@ -366,4 +366,6 @@ def init_cli(argv: Optional[list[str]] = None) -> int:
 
 
 if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] in ("check", "--check"):
+        sys.exit(check_cli(sys.argv[2:]))
     sys.exit(init_cli())
